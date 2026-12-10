@@ -1,0 +1,6 @@
+flask[async]>=3.0,<4
+pymongo>=4.6,<5
+cryptography>=42
+httpx>=0.27,<1
+python-dotenv>=1.0,<2
+pytest>=8,<9

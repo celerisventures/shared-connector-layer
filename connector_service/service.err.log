@@ -1,0 +1,14 @@
+WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.
+ * Running on http://127.0.0.1:5100
+Press CTRL+C to quit
+127.0.0.1 - - [07/Dec/2026 16:05:02] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 16:05:47] "POST /v1/connections/session HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 16:07:06] "GET /v1/oauth/hubspot/callback HTTP/1.1" 302 -
+127.0.0.1 - - [07/Dec/2026 16:07:06] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 16:07:33] "GET /v1/connections HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 16:35:01] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 16:35:01] "GET /v1/connections HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 16:35:52] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 16:36:39] "POST /v1/connections/session HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 16:36:39] "POST /v1/connections/session HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 16:36:39] "POST /v1/connections/session HTTP/1.1" 200 -
