@@ -1,4 +1,7 @@
-"""The /v1 routes that a product calls with its secret."""
+"""Shared /v1 product routes: connectors, connections, and the run-action shell.
+
+Per-service endpoints live under ``api.<domain>.routes``.
+"""
 
 from __future__ import annotations
 

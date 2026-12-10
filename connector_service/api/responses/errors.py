@@ -1,50 +1,17 @@
-"""The one reply shape, and how errors become it."""
+"""How exceptions become the shared reply envelope."""
 
 from __future__ import annotations
 
 import logging
 import traceback
-from dataclasses import asdict, is_dataclass
-from datetime import date
-from typing import Any
 
-from flask import Flask, jsonify
+from flask import Flask
 from werkzeug.exceptions import HTTPException
 
+from connector_service.api.responses.envelope import failed
 from connector_service.core.errors import ConnectorError
 
 log = logging.getLogger("connector_service")
-
-
-def _plain(value: Any) -> Any:
-    if is_dataclass(value) and not isinstance(value, type):
-        value = asdict(value)
-    if isinstance(value, dict):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_plain(item) for item in value]
-    if isinstance(value, date):  # datetime is a date
-        return value.isoformat()
-    return value
-
-
-def ok(data: Any):
-    return jsonify({"ok": True, "data": _plain(data)})
-
-
-def failed(
-    code: str,
-    message: str,
-    retryable: bool,
-    status: int,
-    *,
-    retry_after_seconds: int | None = None,
-):
-    error = {"code": code, "message": message, "retryable": retryable}
-    response = jsonify({"ok": False, "error": error})
-    if retry_after_seconds is not None and status == 429:
-        response.headers["Retry-After"] = str(retry_after_seconds)
-    return response, status
 
 
 def register_error_handlers(app: Flask) -> None:
