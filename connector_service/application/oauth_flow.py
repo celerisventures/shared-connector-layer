@@ -39,6 +39,7 @@ async def start_session(
     connector: str,
     return_url: str,
     reference: str | None = None,
+    site_url: str | None = None,
 ) -> str:
     """Returns the address to send the user to."""
     # While fakes are on there is no sign-in: a real account would get made-up answers.
@@ -60,6 +61,7 @@ async def start_session(
             "connector": connector,
             "return_url": return_url,
             "reference": reference,
+            "site_url": site_url,
             "code_verifier": verifier,
         },
         STATE_LIFETIME_SECONDS,
@@ -91,11 +93,13 @@ async def finish_session(
 
     try:
         oauth = oauth_adapters.get(connector, use_fake=settings.use_fake_adapters)
+        site = {"site_url": data.get("site_url")} if oauth.takes_site else {}
         credential, label = await oauth.exchange_code(
-            code, _redirect_uri(settings, connector), data["code_verifier"]
+            code, _redirect_uri(settings, connector), data["code_verifier"], **site
         )
     except ConnectorError as error:
-        return _with_query(back, {"status": "error", "error": error.code})
+        reason = getattr(error, "return_error", error.code)
+        return _with_query(back, {"status": "error", "error": reason})
 
     scope = Scope(data["product_id"])
     connection = await store.create_connection(scope, connector, label, data.get("reference"), credential.account_id)

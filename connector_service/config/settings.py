@@ -93,6 +93,8 @@ class Settings:
     hubspot_client_secret: str = field(default="", repr=False)
     salesforce_client_id: str = ""
     salesforce_client_secret: str = field(default="", repr=False)
+    jira_client_id: str = ""
+    jira_client_secret: str = field(default="", repr=False)
     # B10: how often the worker sweeps connections for proactive health checks.
     connections_health_interval_seconds: int = 900
     connections_health_batch: int = 50
@@ -163,6 +165,8 @@ def load_settings(env: Mapping[str, str | None] | None = None) -> Settings:
         hubspot_client_secret=value("HUBSPOT_CLIENT_SECRET"),
         salesforce_client_id=value("SALESFORCE_CLIENT_ID"),
         salesforce_client_secret=value("SALESFORCE_CLIENT_SECRET"),
+        jira_client_id=value("JIRA_CLIENT_ID"),
+        jira_client_secret=value("JIRA_CLIENT_SECRET"),
         connections_health_interval_seconds=max(
             60, int(value("CONNECTIONS_HEALTH_INTERVAL_SECONDS", "900"))
         ),

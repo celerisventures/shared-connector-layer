@@ -9,6 +9,8 @@ class OAuthService(ABC):
     """The provider-specific half of an OAuth sign-in."""
 
     uses_pkce: bool = True
+    # True if one sign-in can cover several sites: exchange_code then takes site_url.
+    takes_site: bool = False
 
     @abstractmethod
     def authorization_url(self, state: str, redirect_uri: str, code_challenge: str | None) -> str: ...
