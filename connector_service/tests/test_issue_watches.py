@@ -275,3 +275,29 @@ def test_disconnect_still_works_when_jira_fails():
     world.jira.delete_webhook = broken
     assert world.disconnect(connection)["status"] == "disconnected"
     assert world.record(connection) is None
+
+
+def test_webhooks_we_do_not_know_are_left_alone_below_the_limit():
+    # They may belong to another deployment that shares the Atlassian app.
+    world = World()
+    world.jira.webhooks = {"900": (URL, ("FAKE",))}
+    world.watch(world.connection(), "FAKE")
+    assert "900" in world.jira.webhooks
+
+
+def test_the_account_stays_locked_while_jira_is_slow():
+    now = [datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc)]
+    world = World()
+    world.store = MemoryMetadataStore(now=lambda: now[0])
+    register = world.jira.register_webhook
+    stolen = []
+
+    async def slow(*args):
+        now[0] += timedelta(seconds=150)  # several calls, each near its timeout
+        stolen.append(await world.store.acquire_lock(
+            issue_watches.lock_name("fake-site", "fake-user"), 10))
+        return await register(*args)
+
+    world.jira.register_webhook = slow
+    world.watch(world.connection(), "FAKE")
+    assert stolen == [None]

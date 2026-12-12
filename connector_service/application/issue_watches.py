@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 
-from connector_service.application.credentials import LOCK_SECONDS, wait_for_lock
+from connector_service.application.credentials import wait_for_lock
 from connector_service.config.settings import Settings
 from connector_service.core.connections import Connection
 from connector_service.core.errors import ConnectorError
@@ -16,6 +16,8 @@ from connector_service.ports.metadata_store_service import MetadataStoreService
 log = logging.getLogger("connector_service")
 
 MAX_WEBHOOKS = 5  # Jira's limit per app, account and site
+# Longer than registering can take: several Jira calls, each with its own timeout.
+WATCH_LOCK_SECONDS = 180
 
 
 def webhook_url(settings: Settings) -> str:
@@ -57,10 +59,13 @@ async def register(
         for w in await store.list_issue_watches()
         if (w.site_id, w.user_id) == (wanted.site_id, wanted.user_id)
     }
-    for leftover in live - recorded:
-        await _drop(adapter, credential, leftover)
+    # Only when room is needed: an unknown one may be another deployment's.
+    if len(live) >= MAX_WEBHOOKS:
+        for leftover in live - recorded:
+            await _drop(adapter, credential, leftover)
+        live &= recorded
     old_id = old.webhook_id if old and old.webhook_id in live else None
-    if len(live & recorded) >= MAX_WEBHOOKS:
+    if len(live) >= MAX_WEBHOOKS:
         if old_id is None:
             raise ConnectorError(
                 "FORBIDDEN", "This Jira account already has as many webhooks as Jira allows"
@@ -94,7 +99,7 @@ async def watch_project(
     user = await adapter.me(credential)
     site_id = connection.account_id or ""
     lock = lock_name(site_id, user.id)
-    token = await wait_for_lock(store, lock, LOCK_SECONDS)
+    token = await wait_for_lock(store, lock, WATCH_LOCK_SECONDS)
     try:
         old = await store.get_issue_watch(connection.id)
         if old is None or key not in old.projects:
@@ -127,7 +132,7 @@ async def unwatch_project(
     if record is None:
         return done
     lock = lock_name(record.site_id, record.user_id)
-    token = await wait_for_lock(store, lock, LOCK_SECONDS)
+    token = await wait_for_lock(store, lock, WATCH_LOCK_SECONDS)
     try:
         record = await store.get_issue_watch(connection.id)
         if record is None or key not in record.projects:
@@ -157,7 +162,7 @@ async def remove_issue_watch(*, store, settings, adapters, connection, credentia
     if record is None:
         return
     lock = lock_name(record.site_id, record.user_id)
-    token = await wait_for_lock(store, lock, LOCK_SECONDS)
+    token = await wait_for_lock(store, lock, WATCH_LOCK_SECONDS)
     try:
         record = await store.get_issue_watch(connection.id)
         if record is None:

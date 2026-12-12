@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -220,3 +221,33 @@ def test_a_temporary_failure_is_retried():
     world.post(change())
     with pytest.raises(ConnectorError):
         world.work()
+
+
+def gateway_change(cloud_id):
+    body = change()
+    body["issue"]["self"] = f"https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/2/issue/1"
+    return body
+
+
+def test_an_address_through_atlassians_gateway_is_matched_by_site_id():
+    assert len(World().deliver(gateway_change("cloud-1"))) == 1
+    assert World().deliver(gateway_change("cloud-2")) == []
+
+
+def test_unwatching_stops_an_event_already_waiting():
+    world = World()
+    world.post(change())
+    record = run(world.store.get_issue_watch(world.connection.id))
+    run(world.store.save_issue_watch(replace(record, projects=("DEMO",))))
+    assert world.work() == []
+
+
+@pytest.mark.parametrize("name", ["issue_commented", "issue_comment_edited", "issue_comment_deleted"])
+def test_the_issue_update_jira_adds_for_a_comment_is_dropped(name):
+    body = change(issue_event_type_name=name)
+    del body["changelog"]
+    assert World().deliver(body) == []
+
+
+def test_a_comment_made_with_a_change_keeps_the_update():
+    assert len(World().deliver(change(issue_event_type_name="issue_commented"))) == 1

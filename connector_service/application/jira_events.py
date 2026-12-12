@@ -17,9 +17,9 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from connector_service.application.credentials import get_credential, marking_refusals
-from connector_service.application.credentials import LOCK_SECONDS, wait_for_lock
+from connector_service.application.credentials import wait_for_lock
 from connector_service.application.events import publish_event
-from connector_service.application.issue_watches import lock_name, register
+from connector_service.application.issue_watches import WATCH_LOCK_SECONDS, lock_name, register
 from connector_service.config.registry import AdapterRegistry
 from connector_service.config.settings import Settings
 from connector_service.core.connections import Scope
@@ -78,6 +78,22 @@ def _account(person) -> str | None:
     return _object(person).get("accountId")
 
 
+async def _watches(store: MetadataStoreService, webhook_id: str, self_url: str) -> list:
+    """Watches this delivery is for. The site comes from the address Jira gives the
+    issue: the site's own, or Atlassian's gateway with the site id in the path."""
+    address = urlsplit(self_url)
+    host = address.hostname or ""
+    if host != "api.atlassian.com":
+        return await store.find_issue_watches(webhook_id, host)
+    parts = address.path.split("/")  # /ex/jira/<site id>/rest/...
+    if parts[1:3] != ["ex", "jira"] or len(parts) < 4:
+        return []
+    return [
+        w for w in await store.list_issue_watches()
+        if (w.webhook_id, w.site_id) == (webhook_id, parts[3])
+    ]
+
+
 async def receive_jira(
     *,
     settings: Settings,
@@ -93,7 +109,7 @@ async def receive_jira(
     matched = _ISSUE_KEY.fullmatch(key)
     if kind is None or matched is None:
         return
-    host = urlsplit(str(issue.get("self") or comment.get("self") or "")).hostname or ""
+    self_url = str(issue.get("self") or comment.get("self") or "")
     project = matched[1]
     comment_id = str(comment.get("id") or "")
     if kind.startswith("comment.") and not comment_id.isdigit():
@@ -108,9 +124,13 @@ async def receive_jira(
         for c in _object(body.get("changelog")).get("items") or []
         if isinstance(c, dict)
     ]
+    # Jira also reports each comment as an issue update; the comment event covers it.
+    for_comment = str(body.get("issue_event_type_name") or "").startswith("issue_comment")
+    if kind == "issue.updated" and for_comment and not changes:
+        return
     ids = body.get("matchedWebhookIds")
     for webhook_id in ids if isinstance(ids, list) else []:
-        for watch in await store.find_issue_watches(str(webhook_id), host):
+        for watch in await _watches(store, str(webhook_id), self_url):
             if project not in watch.projects:
                 continue
             seen = f"jira-event:{watch.connection_id}:{delivery_id}"
@@ -154,6 +174,8 @@ def build_jira_fetch_handler(
         watch = await store.get_issue_watch(p["connection_id"])
         if connection is None or connection.status != "connected" or watch is None:
             return
+        if p["project_key"] not in watch.projects:
+            return  # unwatched since the job was queued
         kind, key = p["type"], p["issue_key"]
         issue = comment = None
         if kind != "issue.deleted":  # nothing is left to read
@@ -235,7 +257,7 @@ def build_jira_refresh_handlers(
                 store=store, secrets=secrets, oauth_adapters=oauth_adapters, connection=connection
             )
             lock = lock_name(watch.site_id, watch.user_id)
-            token = await wait_for_lock(store, lock, LOCK_SECONDS)
+            token = await wait_for_lock(store, lock, WATCH_LOCK_SECONDS)
             try:
                 watch = await store.get_issue_watch(connection_id)
                 if watch is None:

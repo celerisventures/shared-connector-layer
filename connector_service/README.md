@@ -266,6 +266,8 @@ commentId, text, url, fromConnectedUser}`. Deletions carry IDs only. Issues the 
 account cannot open are not sent. **Ignore `fromConnectedUser: true` if you reply automatically,
 or you will loop.** Jira allows 5 webhooks per app, account and site, so at most 5 connections
 of one account can watch projects. After reconnecting, watch the projects again.
+Give each environment (development, production) its own Atlassian app: at the limit, the
+service removes webhooks it has no record of.
 
 ## Database
 
