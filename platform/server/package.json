@@ -1,0 +1,19 @@
+{
+  "name": "celerisbridge-server",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file=.env src/server.js",
+    "start": "node --env-file=.env src/server.js",
+    "test": "node --test --test-concurrency=1 && node --test ../scripts/service-env.test.mjs"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^5.1.0",
+    "mongoose": "^8.13.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.1.0"
+  }
+}

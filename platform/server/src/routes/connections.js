@@ -1,0 +1,83 @@
+import { Router } from "express";
+import { requireUser } from "../auth/session.js";
+import {
+  assertConnectionId,
+  getOwned,
+  listOwned,
+  recordFakeOwnership,
+} from "../connector/ownership.js";
+import { ALLOWED_ACTIONS } from "../connector/policy.js";
+import { ApiError, sendOk } from "../respond.js";
+
+export function createConnectionsRouter(config, { callService }) {
+  const router = Router();
+
+  router.get("/", requireUser, async (req, res, next) => {
+    try {
+      const connections = await listOwned(req.user.id, callService);
+      return sendOk(res, { connections });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post("/session", requireUser, async (req, res, next) => {
+    try {
+      const connector = req.body?.connector;
+      if (typeof connector !== "string" || !connector) {
+        throw new ApiError("INVALID_INPUT", "connector is required", 400, false);
+      }
+      if (!ALLOWED_ACTIONS[connector]) {
+        throw new ApiError("NOT_FOUND", "Unknown connector", 404, false);
+      }
+
+      // Ignore any reference or returnUrl from the browser.
+      const catalog = await callService("GET", "/v1/connectors");
+      const meta = (catalog.connectors || []).find((c) => c.id === connector);
+      if (!meta) {
+        throw new ApiError("NOT_FOUND", "Unknown connector", 404, false);
+      }
+
+      if (meta.auth === "fake") {
+        const created = await callService("POST", "/v1/connections/fake", {
+          body: { connector },
+        });
+        await recordFakeOwnership(created.id, req.user.id);
+        return sendOk(res, {
+          connection: {
+            id: created.id,
+            connector: created.connector,
+            status: created.status,
+            accountLabel:
+              created.account_label ?? created.accountLabel ?? null,
+            createdAt: created.created_at ?? created.createdAt ?? null,
+          },
+        });
+      }
+
+      const data = await callService("POST", "/v1/connections/session", {
+        body: {
+          connector,
+          reference: req.user.id,
+          returnUrl: `${config.clientOrigin}/connected`,
+        },
+      });
+      return sendOk(res, { connectUrl: data.connectUrl });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete("/:id", requireUser, async (req, res, next) => {
+    try {
+      const id = assertConnectionId(req.params.id);
+      await getOwned(req.user.id, id, callService);
+      const data = await callService("DELETE", `/v1/connections/${id}`);
+      return sendOk(res, { revoked: data.revoked ?? null });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}

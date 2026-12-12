@@ -1,0 +1,20 @@
+const META = {
+  slack: { name: "Slack", kind: "chat", icon: "S" },
+  gmail: { name: "Gmail", kind: "email", icon: "G" },
+  outlook: { name: "Outlook", kind: "email", icon: "O" },
+  hubspot: { name: "HubSpot", kind: "crm", icon: "H" },
+  salesforce: { name: "Salesforce", kind: "crm", icon: "Sf" },
+  gcalendar: { name: "Google Calendar", kind: "calendar", icon: "Cal" },
+  gdrive: { name: "Google Drive", kind: "files", icon: "Dr" },
+  teams: { name: "Microsoft Teams", kind: "chat", icon: "T" },
+};
+
+export function toolMeta(id) {
+  return (
+    META[id] || {
+      name: id,
+      kind: "unknown",
+      icon: "?",
+    }
+  );
+}

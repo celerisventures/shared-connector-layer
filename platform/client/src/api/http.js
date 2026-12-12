@@ -1,0 +1,149 @@
+import { ApiError } from "./errors.js";
+
+async function request(
+  path,
+  { method = "GET", body, idempotencyKey, fetchImpl = fetch } = {},
+) {
+  const headers = {
+    "X-Requested-With": "platform",
+    Accept: "application/json",
+  };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+
+  const res = await fetchImpl(path, {
+    method,
+    headers,
+    credentials: "same-origin",
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  // Session expired on an API call → send to login.
+  // Do not hard-redirect for auth probes or when already on /login (avoids reload loops).
+  if (res.status === 401 && typeof window !== "undefined") {
+    const onLogin = window.location.pathname === "/login";
+    const authProbe =
+      path === "/api/auth/me" ||
+      path === "/api/auth/login" ||
+      path === "/api/auth/register";
+    if (!onLogin && !authProbe) {
+      window.location.assign("/login");
+    }
+  }
+
+  let payload;
+  try {
+    payload = await res.json();
+  } catch {
+    throw new ApiError("CONNECTOR_BAD_REPLY", "Bad reply from server", {
+      retryable: false,
+      status: res.status || 502,
+    });
+  }
+
+  if (payload?.ok === true) {
+    return payload.data ?? {};
+  }
+
+  const error = payload?.error || {};
+  throw new ApiError(
+    String(error.code || "INTERNAL_ERROR"),
+    String(error.message || "Request failed"),
+    {
+      retryable: Boolean(error.retryable),
+      status: res.status || 500,
+    },
+  );
+}
+
+export function createHttpApi(fetchImpl = fetch) {
+  return {
+    register(email, password, role) {
+      return request("/api/auth/register", {
+        method: "POST",
+        body: { email, password, ...(role ? { role } : {}) },
+        fetchImpl,
+      });
+    },
+    login(email, password) {
+      return request("/api/auth/login", {
+        method: "POST",
+        body: { email, password },
+        fetchImpl,
+      });
+    },
+    logout() {
+      return request("/api/auth/logout", { method: "POST", body: {}, fetchImpl });
+    },
+    me() {
+      return request("/api/auth/me", { fetchImpl });
+    },
+    tools() {
+      return request("/api/tools", { fetchImpl });
+    },
+    connections() {
+      return request("/api/connections", { fetchImpl });
+    },
+    connect(connector) {
+      return request("/api/connections/session", {
+        method: "POST",
+        body: { connector },
+        fetchImpl,
+      });
+    },
+    disconnect(id) {
+      return request(`/api/connections/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        fetchImpl,
+      });
+    },
+    runAction(id, action, payload, idempotencyKey) {
+      return request(
+        `/api/connections/${encodeURIComponent(id)}/actions/${encodeURIComponent(action)}`,
+        {
+          method: "POST",
+          body: { payload: payload || {} },
+          idempotencyKey,
+          fetchImpl,
+        },
+      );
+    },
+    events({ before, limit } = {}) {
+      const qs = new URLSearchParams();
+      if (before) qs.set("before", before);
+      if (limit) qs.set("limit", String(limit));
+      const q = qs.toString();
+      return request(`/api/events${q ? `?${q}` : ""}`, { fetchImpl });
+    },
+    adminUsage() {
+      return request("/api/admin/usage", { fetchImpl });
+    },
+    adminProducts() {
+      return request("/api/admin/products", { fetchImpl });
+    },
+    adminIntegrations() {
+      return request("/api/admin/integrations", { fetchImpl });
+    },
+    adminVariables() {
+      return request("/api/admin/variables", { fetchImpl });
+    },
+    listApiKeys() {
+      return request("/api/api-keys", { fetchImpl });
+    },
+    createApiKey(name, productId) {
+      return request("/api/api-keys", {
+        method: "POST",
+        body: { name, productId },
+        fetchImpl,
+      });
+    },
+    deleteApiKey(id) {
+      return request(`/api/api-keys/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        fetchImpl,
+      });
+    },
+  };
+}
+
+export const httpApi = createHttpApi();

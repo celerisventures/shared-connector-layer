@@ -1,0 +1,187 @@
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { api, ApiError } from "../api/index.js";
+import { toolMeta } from "../tools/meta.js";
+import { ActionForm } from "../components/ActionForm.jsx";
+import { ConfirmDialog } from "../components/ConfirmDialog.jsx";
+import { ErrorNotice } from "../components/ErrorNotice.jsx";
+
+export default function ToolDetail() {
+  const { connector } = useParams();
+  const meta = toolMeta(connector);
+  const [tool, setTool] = useState(null);
+  const [connections, setConnections] = useState([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [status, setStatus] = useState("loading");
+  const [error, setError] = useState(null);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [revokedNote, setRevokedNote] = useState("");
+
+  async function load() {
+    setStatus("loading");
+    setError(null);
+    try {
+      const [toolsData, connData] = await Promise.all([
+        api.tools(),
+        api.connections(),
+      ]);
+      const found = toolsData.tools.find((t) => t.id === connector) || {
+        id: connector,
+        name: meta.name,
+        kind: meta.kind,
+        available: true,
+        actions: [],
+      };
+      const mine = connData.connections.filter((c) => c.connector === connector);
+      setTool(found);
+      setConnections(mine);
+      setSelectedId((prev) => {
+        if (prev && mine.some((c) => c.id === prev)) return prev;
+        return mine[0]?.id || "";
+      });
+      setStatus("success");
+    } catch (err) {
+      setStatus("error");
+      setError(err);
+    }
+  }
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connector]);
+
+  async function onConnect() {
+    setError(null);
+    try {
+      const data = await api.connect(connector);
+      if (data.connection) {
+        await load();
+      } else if (data.connectUrl) {
+        window.location.href = data.connectUrl;
+      }
+    } catch (err) {
+      setError(err);
+    }
+  }
+
+  async function onDisconnect() {
+    if (!selectedId) return;
+    setError(null);
+    try {
+      const data = await api.disconnect(selectedId);
+      setConfirmDisconnect(false);
+      if (data.revoked === false) {
+        setRevokedNote("Remove the app in the provider's settings too.");
+      } else {
+        setRevokedNote("");
+      }
+      await load();
+    } catch (err) {
+      setError(err);
+    }
+  }
+
+  if (status === "loading") {
+    return <div className="page-status">Loading…</div>;
+  }
+  if (status === "error" && !tool) {
+    return (
+      <div className="page">
+        <ErrorNotice error={error} />
+      </div>
+    );
+  }
+
+  const accountLabel =
+    connections.find((c) => c.id === selectedId)?.accountLabel || "this account";
+
+  return (
+    <div className="page">
+      <header className="page__header">
+        <nav className="page__crumb" aria-label="Breadcrumb">
+          <Link to="/connected-apps">
+            <span className="page__crumb-chevron" aria-hidden="true">
+              ←
+            </span>
+            Connected Apps
+          </Link>
+        </nav>
+        <h1>{tool?.name || meta.name}</h1>
+        <p className="page__subtitle">{tool?.kind || meta.kind}</p>
+      </header>
+
+      <ErrorNotice
+        error={error}
+        onReconnect={onConnect}
+      />
+      {revokedNote ? <p className="page__subtitle">{revokedNote}</p> : null}
+
+      <section className="panel">
+        <div className="panel__row">
+          <h2>Accounts</h2>
+          <button type="button" className="btn btn--primary" onClick={onConnect}>
+            Connect
+          </button>
+        </div>
+        {connections.length === 0 ? (
+          <div className="empty-state">No accounts connected.</div>
+        ) : (
+          <>
+            <label>
+              Account
+              <select
+                value={selectedId}
+                onChange={(e) => setSelectedId(e.target.value)}
+              >
+                {connections.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.accountLabel || c.id} ({c.status})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="btn btn--danger"
+              disabled={!selectedId}
+              onClick={() => setConfirmDisconnect(true)}
+            >
+              Disconnect
+            </button>
+          </>
+        )}
+      </section>
+
+      <ConfirmDialog
+        open={confirmDisconnect}
+        title="Disconnect"
+        message={`Disconnect ${accountLabel}?`}
+        confirmLabel="Disconnect"
+        danger
+        onCancel={() => setConfirmDisconnect(false)}
+        onConfirm={onDisconnect}
+      />
+
+      <section className="panel">
+        <h2>Actions</h2>
+        {!selectedId ? (
+          <div className="empty-state">Connect an account to run actions.</div>
+        ) : (
+          <ActionForm
+            connectionId={selectedId}
+            actions={tool?.actions || []}
+            runAction={(id, action, payload, key) =>
+              api.runAction(id, action, payload, key)
+            }
+            onReconnect={onConnect}
+          />
+        )}
+      </section>
+
+      <p>
+        <Link to="/activity">View activity</Link>
+      </p>
+    </div>
+  );
+}

@@ -1,0 +1,66 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+import { AuthProvider } from "./auth/AuthContext.jsx";
+import { RequireAuth } from "./auth/RequireAuth.jsx";
+import { Shell } from "./layout/Shell.jsx";
+import { SIDEBAR_ITEMS } from "./layout/nav.js";
+import Login from "./pages/Login.jsx";
+import ConnectedApps from "./pages/ConnectedApps.jsx";
+import ToolProducts from "./pages/ToolProducts.jsx";
+import Credentials from "./pages/Credentials.jsx";
+import Variables from "./pages/Variables.jsx";
+import ApiKeys from "./pages/ApiKeys.jsx";
+import Placeholder from "./pages/Placeholder.jsx";
+
+function sampleDataEnabled() {
+  return import.meta.env.VITE_SAMPLE_DATA === "true";
+}
+
+const REAL_PAGES = new Set([
+  "connected-apps",
+  "credentials",
+  "variables",
+  "api-keys",
+]);
+
+function AppRoutes() {
+  const sampleMode = sampleDataEnabled();
+  const placeholderRoutes = SIDEBAR_ITEMS.filter((i) => !REAL_PAGES.has(i.id));
+
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route
+        element={
+          <RequireAuth>
+            <Shell sampleMode={sampleMode} />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<Navigate to="/connected-apps" replace />} />
+        <Route path="/connected-apps" element={<ConnectedApps />} />
+        <Route path="/connected-apps/:connector" element={<ToolProducts />} />
+        <Route path="/credentials" element={<Credentials />} />
+        <Route path="/variables" element={<Variables />} />
+        <Route path="/api-keys" element={<ApiKeys />} />
+        <Route path="/connected" element={<Navigate to="/connected-apps" replace />} />
+        <Route path="/activity" element={<Navigate to="/connected-apps" replace />} />
+        {placeholderRoutes.map((item) => (
+          <Route
+            key={item.id}
+            path={item.path}
+            element={<Placeholder title={item.label} />}
+          />
+        ))}
+      </Route>
+      <Route path="*" element={<Navigate to="/connected-apps" replace />} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <AppRoutes />
+    </AuthProvider>
+  );
+}
