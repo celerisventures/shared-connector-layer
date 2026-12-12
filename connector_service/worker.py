@@ -15,6 +15,8 @@ import httpx
 from connector_service.application.crm_events import queue_polls
 from connector_service.application.events import DELIVER_JOB, MAX_ATTEMPTS, delivery_handler
 from connector_service.application.job_handlers import build_handlers
+from connector_service.application.jira_events import FETCH_JOB as JIRA_FETCH_JOB
+from connector_service.application.jira_events import build_jira_fetch_handler
 from connector_service.application.scheduler import run_once
 from connector_service.application.calendar_events import calendar_sweep
 from connector_service.application.connection_health import health_sweep
@@ -85,6 +87,14 @@ async def run_forever(store, secrets, queue: TaskQueueService, settings: Setting
             queue=queue,
         )
     }
+    fetch[JIRA_FETCH_JOB] = build_jira_fetch_handler(
+        settings=settings,
+        store=store,
+        secrets=secrets,
+        adapters=adapters,
+        oauth_adapters=oauth_adapters,
+        queue=queue,
+    )
     rounds = periodic(settings, store, queue)
     due = [0.0] * len(rounds)
     while True:

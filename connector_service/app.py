@@ -10,6 +10,7 @@ from flask import Flask, request
 from connector_service.api.admin_routes import admin_blueprint
 from connector_service.api.chat.webhooks import chat_webhook_blueprint
 from connector_service.api.crm.webhooks import crm_webhook_blueprint
+from connector_service.api.issues.webhooks import issues_webhook_blueprint
 from connector_service.api.oauth_routes import keep_query_strings_out_of_the_log, oauth_blueprint
 from connector_service.api.responses import ok, register_error_handlers
 from connector_service.api.routes import v1_blueprint
@@ -91,6 +92,7 @@ def create_app(
     )
     app.register_blueprint(chat_webhook_blueprint(settings, store=store, queue=queue))
     app.register_blueprint(crm_webhook_blueprint(settings, store=store, queue=queue))
+    app.register_blueprint(issues_webhook_blueprint(settings, store=store, queue=queue))
     app.register_blueprint(admin_blueprint(settings, store=store))
     return app
 

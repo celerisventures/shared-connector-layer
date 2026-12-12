@@ -1,0 +1,191 @@
+"""Jira webhooks: check the caller, queue, then re-read with each watcher's own token.
+
+The webhook's token does not sign the body, and Jira may send changes the
+connected account cannot open, so what is published is what that account can read.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import re
+import time
+from urllib.parse import urlsplit
+
+from connector_service.application.credentials import get_credential, marking_refusals
+from connector_service.application.events import publish_event
+from connector_service.config.registry import AdapterRegistry
+from connector_service.config.settings import Settings
+from connector_service.core.connections import Scope
+from connector_service.core.errors import ConnectorError
+from connector_service.core.jobs import Job
+from connector_service.ports.metadata_store_service import MetadataStoreService
+from connector_service.ports.secret_resolver_service import SecretResolverService
+from connector_service.ports.task_queue_service import TaskQueueService
+
+FETCH_JOB = "jira.event.fetch"
+SEEN_SECONDS = 3600
+CLOCK_LEEWAY_SECONDS = 60
+
+_EVENTS = {
+    "jira:issue_created": "issue.created",
+    "jira:issue_updated": "issue.updated",
+    "jira:issue_deleted": "issue.deleted",
+    "comment_created": "comment.created",
+    "comment_updated": "comment.updated",
+    "comment_deleted": "comment.deleted",
+}
+_ISSUE_KEY = re.compile(r"([A-Z][A-Z0-9_]+)-[1-9][0-9]*")
+
+
+def _decoded(part: str) -> bytes:
+    return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+
+
+def signed_by_jira(secret: str, authorization: str, now: float | None = None) -> bool:
+    """`Bearer <JWT>`, HS256 with the app's client secret."""
+    if not secret or not authorization.startswith("Bearer "):
+        return False
+    try:
+        head, payload, signature = authorization[7:].split(".")
+        if json.loads(_decoded(head)).get("alg") != "HS256":
+            return False
+        expected = hmac.new(secret.encode(), f"{head}.{payload}".encode(), hashlib.sha256).digest()
+        if not hmac.compare_digest(expected, _decoded(signature)):
+            return False
+        expires = json.loads(_decoded(payload)).get("exp")
+        if expires is None:
+            return True
+        return float(expires) >= (time.time() if now is None else now) - CLOCK_LEEWAY_SECONDS
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def _object(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _account(person) -> str | None:
+    return _object(person).get("accountId")
+
+
+async def receive_jira(
+    *,
+    settings: Settings,
+    store: MetadataStoreService,
+    queue: TaskQueueService,
+    body: dict,
+    delivery_id: str,
+) -> None:
+    """Queue one job per watching connection. Never calls Jira."""
+    kind = _EVENTS.get(str(body.get("webhookEvent")))
+    issue, comment = _object(body.get("issue")), _object(body.get("comment"))
+    key = str(issue.get("key") or "")
+    matched = _ISSUE_KEY.fullmatch(key)
+    if kind is None or matched is None:
+        return
+    host = urlsplit(str(issue.get("self") or comment.get("self") or "")).hostname or ""
+    project = matched[1]
+    comment_id = str(comment.get("id") or "")
+    if kind.startswith("comment.") and not comment_id.isdigit():
+        return
+    actor = (
+        _account(body.get("user"))
+        or _account(comment.get("updateAuthor"))
+        or _account(comment.get("author"))
+    )
+    changes = [
+        {"field": c.get("field"), "from": c.get("fromString"), "to": c.get("toString")}
+        for c in _object(body.get("changelog")).get("items") or []
+        if isinstance(c, dict)
+    ]
+    ids = body.get("matchedWebhookIds")
+    for webhook_id in ids if isinstance(ids, list) else []:
+        for watch in await store.find_issue_watches(str(webhook_id), host):
+            if project not in watch.projects:
+                continue
+            seen = f"jira-event:{watch.connection_id}:{delivery_id}"
+            token = await store.acquire_lock(seen, SEEN_SECONDS)
+            if token is None:
+                continue  # Jira is sending it again
+            try:
+                await queue.enqueue(
+                    FETCH_JOB,
+                    {
+                        "connection_id": watch.connection_id,
+                        "product_id": watch.product_id,
+                        "type": kind,
+                        "issue_id": str(issue.get("id") or ""),
+                        "issue_key": key,
+                        "project_key": project,
+                        "comment_id": comment_id or None,
+                        "actor_id": actor,
+                        "changes": changes,
+                        "delivery_id": delivery_id,
+                    },
+                    dedupe_key=f"jira:{watch.connection_id}:{delivery_id}",
+                )
+            except Exception:
+                await store.release_lock(seen, token)  # let Jira's retry through
+                raise
+
+
+def build_jira_fetch_handler(
+    *,
+    settings: Settings,
+    store: MetadataStoreService,
+    secrets: SecretResolverService,
+    adapters: AdapterRegistry,
+    oauth_adapters: AdapterRegistry,
+    queue: TaskQueueService,
+):
+    async def on_fetch(job: Job) -> None:
+        p = job.payload
+        connection = await store.get_connection(Scope(p["product_id"]), p["connection_id"])
+        watch = await store.get_issue_watch(p["connection_id"])
+        if connection is None or connection.status != "connected" or watch is None:
+            return
+        kind, key = p["type"], p["issue_key"]
+        issue = comment = None
+        if kind != "issue.deleted":  # nothing is left to read
+            adapter = adapters.get("jira", use_fake=settings.use_fake_adapters)
+            try:
+                async with marking_refusals(store, connection):
+                    credential = await get_credential(
+                        store=store, secrets=secrets, oauth_adapters=oauth_adapters,
+                        connection=connection,
+                    )
+                    issue = await adapter.get_issue(credential, key)
+                    if kind in ("comment.created", "comment.updated"):
+                        comment = await adapter.get_comment(credential, key, p["comment_id"])
+            except ConnectorError as error:
+                if error.code in ("NOT_FOUND", "FORBIDDEN", "NEEDS_RECONNECT"):
+                    return  # not this account's to see
+                raise
+            if kind == "comment.deleted":
+                issue = None  # the read only proved access
+        await publish_event(
+            queue=queue,
+            settings=settings,
+            connection=connection,
+            event_type=kind,
+            key=p["delivery_id"],
+            data={
+                "issueKey": key,
+                "issueId": p["issue_id"],
+                "projectKey": p["project_key"],
+                "summary": issue.summary if issue else None,
+                "status": issue.status if issue else None,
+                "assigneeId": issue.assignee_id if issue else None,
+                "actorId": p["actor_id"],
+                "changes": p["changes"],
+                "commentId": p["comment_id"],
+                "text": comment.text if comment else None,
+                "url": f"https://{connection.account_label}/browse/{key}",
+                "fromConnectedUser": p["actor_id"] == watch.user_id,
+            },
+        )
+
+    return on_fetch
