@@ -269,3 +269,12 @@ def _jira_oauth():
 
 
 oauth_adapters.register("jira", real=_jira_oauth)
+
+
+def _jira_issues():
+    from connector_service.adapters.issues.jira_issues import JiraIssues
+
+    return JiraIssues()
+
+
+adapters.register("jira", real=_jira_issues)
