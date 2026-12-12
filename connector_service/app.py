@@ -19,6 +19,7 @@ from connector_service.application import (  # noqa: F401  (registers)
     crm_actions,
     drive_actions,
     email_actions,
+    issue_actions,
 )
 from connector_service.application.actions import ActionRegistry
 from connector_service.application.actions import actions as default_actions

@@ -118,7 +118,7 @@ def test_registry_picks_real_or_fake_by_setting():
     assert registry.get("slack", use_fake=True) == "fake"
 
 
-@pytest.mark.parametrize("connector", ["jira", "darwinbox"])
+@pytest.mark.parametrize("connector", ["trello", "darwinbox"])
 def test_registry_refuses_unknown_or_unbuilt_connectors(connector):
     from connector_service.config.registry import AdapterRegistry
     from connector_service.core.errors import ConnectorError

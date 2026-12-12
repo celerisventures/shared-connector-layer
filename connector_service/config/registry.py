@@ -20,6 +20,7 @@ CONNECTORS = {
     "salesforce": "crm",
     "gcalendar": "calendar",
     "gdrive": "files",
+    "jira": "issues",
 }
 
 
@@ -253,3 +254,7 @@ def _teams_chat():
 
 
 adapters.register("teams", real=_teams_chat)
+
+from connector_service.adapters.issues.fake_issues import FakeIssues  # noqa: E402
+
+adapters.register("jira", fake=FakeIssues)

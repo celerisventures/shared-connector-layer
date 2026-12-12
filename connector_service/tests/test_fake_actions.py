@@ -103,7 +103,7 @@ def test_fake_connections_are_refused_outside_fake_mode():
     [
         ({}, 400, "INVALID_INPUT"),
         ({"connector": 5}, 400, "INVALID_INPUT"),
-        ({"connector": "jira"}, 404, "NOT_FOUND"),
+        ({"connector": "trello"}, 404, "NOT_FOUND"),
     ],
 )
 def test_fake_connection_needs_a_known_connector(client, body, status, code):
