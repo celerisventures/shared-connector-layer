@@ -149,3 +149,25 @@ async def unwatch_project(
 async def list_watched(*, store: MetadataStoreService, connection: Connection) -> dict:
     record = await store.get_issue_watch(connection.id)
     return {"projects": sorted(record.projects) if record else []}
+
+
+async def remove_issue_watch(*, store, settings, adapters, connection, credential, **_) -> None:
+    """Disconnect hook. Uses only the credential it is given, and never stops the disconnect."""
+    record = await store.get_issue_watch(connection.id)
+    if record is None:
+        return
+    lock = lock_name(record.site_id, record.user_id)
+    token = await wait_for_lock(store, lock, LOCK_SECONDS)
+    try:
+        record = await store.get_issue_watch(connection.id)
+        if record is None:
+            return
+        try:
+            if credential is not None:
+                adapter = adapters.get("jira", use_fake=settings.use_fake_adapters)
+                await adapter.delete_webhook(credential, record.webhook_id)
+        except Exception as error:  # the webhook then expires by itself
+            log.error("Jira webhook delete failed on disconnect: %s", type(error).__name__)
+        await store.delete_issue_watch(connection.id)
+    finally:
+        await store.release_lock(lock, token)

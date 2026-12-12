@@ -1,7 +1,10 @@
 """Watching Jira projects: one webhook per connection."""
 
 import asyncio
+import base64
 import json
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -9,7 +12,19 @@ import pytest
 from connector_service.adapters.issues.fake_issues import FakeIssues
 from connector_service.adapters.issues.jira_issues import JiraIssues
 from connector_service.adapters.metadata_store.memory_metadata_store import MemoryMetadataStore
+from connector_service.adapters.secret_resolver.encrypted_secret_resolver import (
+    EncryptedSecretResolver,
+)
+from connector_service.adapters.task_queue.memory_task_queue import MemoryTaskQueue
+from connector_service.application import issue_actions  # noqa: F401  (registers the hook)
 from connector_service.application import issue_watches
+from connector_service.application.disconnect import disconnect
+from connector_service.application.jira_events import (
+    REFRESH_JOB,
+    build_jira_refresh_handlers,
+    issue_watch_sweep,
+)
+from connector_service.config.registry import AdapterRegistry
 from connector_service.config.settings import load_settings
 from connector_service.core.connections import Scope
 from connector_service.core.credentials import OAuthCredential
@@ -159,3 +174,104 @@ def test_a_refused_registration_is_an_error():
         run(jira.register_webhook(ME, URL, ("FAKE",)))
     assert caught.value.code == "PROVIDER_ERROR"
     assert "SECRET-DETAIL" not in caught.value.message
+
+
+# renewal and disconnect
+
+
+class Running(World):
+    """World plus the worker's and the disconnect's view of it."""
+
+    def __init__(self):
+        super().__init__()
+        self.secrets = EncryptedSecretResolver(self.store, base64.b64encode(b"k" * 32).decode())
+        self.adapters = AdapterRegistry()
+        self.adapters.register("jira", real=lambda: self.jira)
+        self.queue = MemoryTaskQueue()
+
+    def connection(self):
+        made = super().connection()
+        run(self.secrets.save(made.id, ME))
+        return made
+
+    def expire_in(self, connection, **amount):
+        when = datetime.now(timezone.utc) + timedelta(**amount)
+        run(self.store.save_issue_watch(replace(self.record(connection), expires_at=when)))
+
+    def renew(self):
+        run(issue_watch_sweep(settings=self.settings, store=self.store, queue=self.queue))
+        handlers = build_jira_refresh_handlers(
+            settings=self.settings, store=self.store, secrets=self.secrets,
+            adapters=self.adapters, oauth_adapters=AdapterRegistry(),
+        )
+        jobs = 0
+        while job := run(self.queue.claim([REFRESH_JOB], 30)):
+            run(handlers[job.type](job))
+            run(self.queue.complete(job.id))
+            jobs += 1
+        return jobs
+
+    def disconnect(self, connection):
+        return run(disconnect(
+            store=self.store, secrets=self.secrets, oauth_adapters=AdapterRegistry(),
+            scope=Scope("voicelink"), connection_id=connection.id,
+            settings=self.settings, adapters=self.adapters,
+        ))
+
+
+def test_a_webhook_near_expiry_is_extended():
+    world = Running()
+    connection = world.connection()
+    world.watch(connection, "FAKE")
+    assert world.renew() == 0  # 30 days left
+    world.expire_in(connection, days=6)
+    before = world.record(connection)
+    assert world.renew() == 1
+    after = world.record(connection)
+    assert after.webhook_id == before.webhook_id
+    assert after.expires_at - datetime.now(timezone.utc) > timedelta(days=29)
+
+
+def test_a_missing_webhook_is_registered_again():
+    world = Running()
+    connection = world.connection()
+    world.watch(connection, "FAKE")
+    old = world.record(connection).webhook_id
+    world.jira.webhooks.clear()
+    world.expire_in(connection, days=1)
+    world.renew()
+    record = world.record(connection)
+    assert record.webhook_id != old
+    assert world.jira.webhooks == {record.webhook_id: (URL, ("FAKE",))}
+
+
+def test_an_account_needing_attention_is_left_alone():
+    world = Running()
+    connection = world.connection()
+    world.watch(connection, "FAKE")
+    world.jira.webhooks.clear()
+    world.expire_in(connection, days=1)
+    run(world.store.set_connection_status(connection.id, "needs_attention"))
+    world.renew()
+    assert world.jira.webhooks == {}
+
+
+def test_disconnect_removes_the_webhook_and_record():
+    world = Running()
+    connection = world.connection()
+    world.watch(connection, "FAKE")
+    assert world.disconnect(connection)["status"] == "disconnected"
+    assert (world.jira.webhooks, world.record(connection)) == ({}, None)
+
+
+def test_disconnect_still_works_when_jira_fails():
+    world = Running()
+    connection = world.connection()
+    world.watch(connection, "FAKE")
+
+    async def broken(*_):
+        raise ConnectorError("PROVIDER_ERROR", "down")
+
+    world.jira.delete_webhook = broken
+    assert world.disconnect(connection)["status"] == "disconnected"
+    assert world.record(connection) is None

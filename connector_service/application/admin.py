@@ -16,6 +16,7 @@ CONNECTOR_NAMES = {
     "salesforce": "Salesforce",
     "gcalendar": "Google Calendar",
     "gdrive": "Google Drive",
+    "jira": "Jira",
 }
 
 
@@ -73,6 +74,7 @@ def integration_status(settings: Settings) -> dict:
 
     integrations = [
         {"id": "slack", "configured": both(settings.slack_client_id, settings.slack_client_secret)},
+        {"id": "jira", "configured": both(settings.jira_client_id, settings.jira_client_secret)},
         {"id": "google", "configured": both(settings.google_client_id, settings.google_client_secret)},
         {
             "id": "microsoft",

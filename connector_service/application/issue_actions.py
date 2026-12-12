@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from connector_service.application import issue_watches
 from connector_service.application import payload as read
 from connector_service.application.actions import register_action
+from connector_service.application.disconnect_hooks import register_disconnect_hook
 from connector_service.core.errors import ConnectorError
 from connector_service.ports.issue_service import IssueService
 
@@ -219,3 +220,4 @@ _register("user.findByEmail", find_user_by_email, ["email"])
 _register("project.watch", watch_project, ["projectKey"], needs_context=True)
 _register("project.unwatch", unwatch_project, ["projectKey"], needs_context=True)
 _register("project.watched", watched_projects, [], needs_context=True)
+register_disconnect_hook("jira", issue_watches.remove_issue_watch)

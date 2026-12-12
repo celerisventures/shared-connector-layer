@@ -131,3 +131,13 @@ def test_admin_variables_are_non_secret():
     assert data["ALLOWED_RETURN_URLS"] == ["http://localhost:5174/connected"]
     assert "WEBHOOK_URL_SET" in data
     assert "slack-secret" not in str(data)
+
+
+def test_admin_reports_jira_setup():
+    client, _, _ = make_world(JIRA_CLIENT_ID="jira-id", JIRA_CLIENT_SECRET="jira-secret")
+    res = client.get("/v1/admin/integrations", headers=platform_headers())
+    by_id = {i["id"]: i["configured"] for i in res.get_json()["data"]["integrations"]}
+    assert by_id["jira"] is True
+    assert "jira-secret" not in str(res.get_json())
+    usage = client.get("/v1/admin/usage", headers=platform_headers()).get_json()
+    assert "Jira" in {c["name"] for c in usage["data"]["connectors"]}

@@ -46,6 +46,11 @@ async def _probe(
 
         await call_graph("GET", "me", token=token, params={"$select": "id"})
         return
+    if connector == "jira":
+        from connector_service.adapters.issues.jira_api import call_jira
+
+        await call_jira("GET", "myself", credential=credential)
+        return
     if connector == "hubspot":
         from connector_service.adapters.crm.hubspot_api import call_crm
 

@@ -12,20 +12,27 @@ import hmac
 import json
 import re
 import time
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from connector_service.application.credentials import get_credential, marking_refusals
+from connector_service.application.credentials import LOCK_SECONDS, wait_for_lock
 from connector_service.application.events import publish_event
+from connector_service.application.issue_watches import lock_name, register
 from connector_service.config.registry import AdapterRegistry
 from connector_service.config.settings import Settings
 from connector_service.core.connections import Scope
 from connector_service.core.errors import ConnectorError
 from connector_service.core.jobs import Job
+from connector_service.ports.issue_watch_service import IssueWatchService
 from connector_service.ports.metadata_store_service import MetadataStoreService
 from connector_service.ports.secret_resolver_service import SecretResolverService
 from connector_service.ports.task_queue_service import TaskQueueService
 
 FETCH_JOB = "jira.event.fetch"
+REFRESH_JOB = "jira.watch.refresh"
+REFRESH_WITHIN = timedelta(days=7)
 SEEN_SECONDS = 3600
 CLOCK_LEEWAY_SECONDS = 60
 
@@ -189,3 +196,59 @@ def build_jira_fetch_handler(
         )
 
     return on_fetch
+
+
+async def issue_watch_sweep(
+    *, settings: Settings, store: MetadataStoreService, queue: TaskQueueService
+) -> None:
+    """Jira drops a webhook after 30 days unless it is extended."""
+    now = datetime.now(timezone.utc)
+    for watch in await store.list_issue_watches():
+        if watch.expires_at - now <= REFRESH_WITHIN:
+            await queue.enqueue(
+                REFRESH_JOB,
+                {"connection_id": watch.connection_id, "product_id": watch.product_id},
+                dedupe_key=f"jira.refresh:{watch.connection_id}",
+            )
+
+
+def build_jira_refresh_handlers(
+    *,
+    settings: Settings,
+    store: MetadataStoreService,
+    secrets: SecretResolverService,
+    adapters: AdapterRegistry,
+    oauth_adapters: AdapterRegistry,
+):
+    async def on_refresh(job: Job) -> None:
+        connection_id = job.payload["connection_id"]
+        connection = await store.get_connection(Scope(job.payload["product_id"]), connection_id)
+        watch = await store.get_issue_watch(connection_id)
+        if connection is None or connection.status != "connected" or watch is None:
+            return
+        adapter = adapters.get("jira", use_fake=settings.use_fake_adapters)
+        if not isinstance(adapter, IssueWatchService):
+            return
+        async with marking_refusals(store, connection):
+            # Before the watch lock: disconnect holds the refresh lock while it takes that one.
+            credential = await get_credential(
+                store=store, secrets=secrets, oauth_adapters=oauth_adapters, connection=connection
+            )
+            lock = lock_name(watch.site_id, watch.user_id)
+            token = await wait_for_lock(store, lock, LOCK_SECONDS)
+            try:
+                watch = await store.get_issue_watch(connection_id)
+                if watch is None:
+                    return
+                if watch.webhook_id in await adapter.list_webhooks(credential):
+                    until = await adapter.refresh_webhook(credential, watch.webhook_id)
+                    await store.save_issue_watch(replace(watch, expires_at=until))
+                else:
+                    await register(
+                        store=store, settings=settings, adapter=adapter, credential=credential,
+                        wanted=watch, old=None,
+                    )
+            finally:
+                await store.release_lock(lock, token)
+
+    return {REFRESH_JOB: on_refresh}

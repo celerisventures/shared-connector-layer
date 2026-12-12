@@ -9,6 +9,7 @@ from connector_service.application.connection_health import (
 )
 from connector_service.application.drive_events import build_drive_handlers
 from connector_service.application.crm_events import POLL_JOB, poll_handler
+from connector_service.application.jira_events import build_jira_refresh_handlers
 from connector_service.application.mail_events import build_mail_handlers
 from connector_service.application.scheduler import Handler
 from connector_service.application.teams_events import build_teams_refresh_handlers
@@ -75,6 +76,13 @@ def build_handlers(
             adapters=adapter_registry,
             oauth_adapters=oauth_adapters,
             queue=queue,
+        ),
+        **build_jira_refresh_handlers(
+            settings=settings,
+            store=store,
+            secrets=secrets,
+            adapters=adapter_registry,
+            oauth_adapters=oauth_adapters,
         ),
         **build_teams_refresh_handlers(
             settings=settings,
