@@ -7,6 +7,7 @@ const META = {
   gcalendar: { name: "Google Calendar", kind: "calendar", icon: "Cal" },
   gdrive: { name: "Google Drive", kind: "files", icon: "Dr" },
   teams: { name: "Microsoft Teams", kind: "chat", icon: "T" },
+  jira: { name: "Jira", kind: "issues", icon: "J" },
 };
 
 export function toolMeta(id) {

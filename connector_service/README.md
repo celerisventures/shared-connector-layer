@@ -1,13 +1,14 @@
 # Connector Service
 
-Standalone service for Slack, HubSpot, Salesforce, Gmail and Outlook. It imports nothing
+Standalone service for Slack, HubSpot, Salesforce, Gmail, Outlook and Jira. It imports nothing
 from `server/` or `client/`. Plan: `docs/CONNECTOR_SERVICE_PLAN.md`.
 
 Status: tasks A1 to A13, plus B2 to B6, B7 and B8. A8 has not been tried live. Slack sign-in, channel list and message send have been tried against a real
 workspace (4 December). HubSpot and Salesforce sign-in and `contact.list` have been
 tried against real test accounts (6 December); their other actions have not. Gmail is implemented against recorded responses. Outlook Microsoft OAuth and Graph mail (send/reply/get/list/list_new) are wired; live Entra mailbox not tried yet.
 
-Write actions (`message.send`, `email.send`, `email.reply`) require an
+Write actions (`message.send`, `email.send`, `email.reply`, and Jira's `issue.create`,
+`issue.update`, `issue.transition`, `comment.add`) require an
 `Idempotency-Key` header. The same key with the same body returns the saved
 result; a different body is `IDEMPOTENCY_CONFLICT`; a request still running is
 `REQUEST_IN_PROGRESS`.
@@ -229,6 +230,42 @@ URL `<PUBLIC_BASE_URL>/v1/oauth/salesforce/callback` and the scopes `api` and
 Calls go to the org's own address from sign-in, which must be HTTPS on a Salesforce
 domain (plan 3.8). Reads only. `deal.list` `stage` takes Salesforce's stage name.
 Deals show no currency or contact yet. Pages are by record ID, at most 200 per page.
+
+## Connecting Jira
+
+Jira Cloud only. **Not yet tried against a real site:** built and tested against recorded
+responses. Design: `docs/superpowers/specs/2026-12-12-jira-connector-design.md`.
+
+In the Atlassian developer console create an **OAuth 2.0 (3LO)** app:
+
+- Callback URL `<PUBLIC_BASE_URL>/v1/oauth/jira/callback` (public HTTPS).
+- Permissions: the Jira API scopes `read:jira-work`, `write:jira-work`, `read:jira-user`,
+  `manage:jira-webhook`, plus the webhook scopes listed in `adapters/issues/jira_oauth.py`.
+- **Distribution: enable sharing**, or only your own account can connect. Atlassian shows
+  other users an "unreviewed app" warning until it approves the app.
+
+Set `JIRA_CLIENT_ID` and `JIRA_CLIENT_SECRET`, then connect as for Slack with
+`"connector": "jira"`. One connection is one Jira site; if the sign-in covers several, add
+`"siteUrl": "https://<name>.atlassian.net"`, or the return address gets `error=site_required`.
+Disconnect answers `revoked: false`: Atlassian has no revoke call, so the user removes the app
+in their Atlassian account.
+
+Actions: `project.list`, `issueType.list`, `issue.search`, `issue.get`, `issue.create`,
+`issue.update`, `issue.transitions`, `issue.transition`, `comment.add`, `comment.list`,
+`user.search`, `user.findByEmail`, `project.watch`, `project.unwatch`, `project.watched`.
+Text is plain text both ways. `issue.search` takes `jql`, or any of `projectKey`, `status`,
+`assigneeId`, `text`, `updatedAfter`. A project's own required fields go in `fields`.
+Jira hides many email addresses, so `user.findByEmail` can miss a real person; use `user.search`.
+
+### Jira events
+
+`project.watch` with `projectKey` makes Jira call `<PUBLIC_BASE_URL>/v1/webhooks/jira`; run the
+worker to deliver. Types: `issue.created|updated|deleted`, `comment.created|updated|deleted`.
+`data` is `{issueKey, issueId, projectKey, summary, status, assigneeId, actorId, changes,
+commentId, text, url, fromConnectedUser}`. Deletions carry IDs only. Issues the connected
+account cannot open are not sent. **Ignore `fromConnectedUser: true` if you reply automatically,
+or you will loop.** Jira allows 5 webhooks per app, account and site, so at most 5 connections
+of one account can watch projects. After reconnecting, watch the projects again.
 
 ## Database
 

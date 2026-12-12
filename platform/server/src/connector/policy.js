@@ -175,6 +175,7 @@ export const TOOL_META = {
   gcalendar: { name: "Google Calendar", kind: "calendar" },
   gdrive: { name: "Google Drive", kind: "files" },
   teams: { name: "Microsoft Teams", kind: "chat" },
+  jira: { name: "Jira", kind: "issues" },
 };
 
 export function isActionAllowed(connector, action) {
