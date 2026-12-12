@@ -10,6 +10,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from connector_service.core.chat import ChannelWatch
+from connector_service.core.issues import IssueWatch
 from connector_service.core.connections import Connection, IdempotencyRecord, Scope
 from connector_service.ports.metadata_store_service import MetadataStoreService
 
@@ -36,6 +37,7 @@ class MemoryMetadataStore(MetadataStoreService):
         self._cursors: dict[tuple[str, str], str] = {}
         self._health_checked_at: dict[str, datetime] = {}
         self._watches: dict[tuple[str, str], ChannelWatch] = {}
+        self._issue_watches: dict[str, IssueWatch] = {}
 
     async def create_connection(
         self, scope: Scope, connector: str, account_label: str, reference: str | None = None,
@@ -169,3 +171,21 @@ class MemoryMetadataStore(MetadataStoreService):
 
     async def list_watches(self) -> list[ChannelWatch]:
         return list(self._watches.values())
+
+    async def get_issue_watch(self, connection_id: str) -> IssueWatch | None:
+        return self._issue_watches.get(connection_id)
+
+    async def find_issue_watches(self, webhook_id: str, site_host: str) -> list[IssueWatch]:
+        return [
+            w for w in list(self._issue_watches.values())
+            if (w.webhook_id, w.site_host) == (webhook_id, site_host)
+        ]
+
+    async def save_issue_watch(self, watch: IssueWatch) -> None:
+        self._issue_watches[watch.connection_id] = watch
+
+    async def delete_issue_watch(self, connection_id: str) -> None:
+        self._issue_watches.pop(connection_id, None)
+
+    async def list_issue_watches(self) -> list[IssueWatch]:
+        return list(self._issue_watches.values())

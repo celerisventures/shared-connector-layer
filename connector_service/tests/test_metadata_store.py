@@ -269,3 +269,27 @@ def test_the_products_reference_is_kept(store):
     made = run(store.create_connection(OWNER, "slack", "Test workspace", "customer-1"))
     assert made.reference == "customer-1"
     assert run(store.get_connection(OWNER, made.id)) == made
+
+
+# Jira project watches
+
+
+def issue_watch(connection_id="c1", webhook_id="1000", host="acme.atlassian.net"):
+    from connector_service.core.issues import IssueWatch
+
+    return IssueWatch(
+        connection_id, "voicelink", "cloud-1", host, "u1", webhook_id, ("DEMO", "FAKE"),
+        datetime(2027, 1, 1, tzinfo=timezone.utc),
+    )
+
+
+def test_an_issue_watch_is_saved_found_and_deleted(store):
+    run(store.save_issue_watch(issue_watch()))
+    run(store.save_issue_watch(issue_watch("c2", "1000", "beta.atlassian.net")))
+    assert run(store.get_issue_watch("c1")) == issue_watch()
+    # Webhook ids repeat across sites, so both are needed.
+    assert run(store.find_issue_watches("1000", "acme.atlassian.net")) == [issue_watch()]
+    assert run(store.find_issue_watches("1000", "other.atlassian.net")) == []
+    assert len(run(store.list_issue_watches())) == 2
+    run(store.delete_issue_watch("c1"))
+    assert run(store.get_issue_watch("c1")) is None

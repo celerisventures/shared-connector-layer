@@ -7,6 +7,7 @@ import re
 from dataclasses import replace
 from datetime import datetime, timezone
 
+from connector_service.application import issue_watches
 from connector_service.application import payload as read
 from connector_service.application.actions import register_action
 from connector_service.core.errors import ConnectorError
@@ -174,6 +175,26 @@ async def find_user_by_email(issues: IssueService, credential, payload: dict):
     raise ConnectorError("NOT_FOUND", "No Jira user with a visible email like that")
 
 
+async def watch_project(adapter, credential, payload: dict, context):
+    store, connection, settings, _secrets, _oauth = context
+    return await issue_watches.watch_project(
+        store=store, settings=settings, connection=connection, credential=credential,
+        adapter=adapter, key=project_key(payload),
+    )
+
+
+async def unwatch_project(adapter, credential, payload: dict, context):
+    store, connection, settings, _secrets, _oauth = context
+    return await issue_watches.unwatch_project(
+        store=store, settings=settings, connection=connection, credential=credential,
+        adapter=adapter, key=project_key(payload),
+    )
+
+
+async def watched_projects(adapter, credential, payload: dict, context):
+    return await issue_watches.list_watched(store=context[0], connection=context[1])
+
+
 def _register(name, handler, required, *, writes=False, needs_context=False):
     register_action(
         "jira", name, handler, required=required, writes=writes, needs_context=needs_context
@@ -195,3 +216,6 @@ _register("comment.add", add_comment, ["issueKey", "text"], writes=True)
 _register("comment.list", list_comments, ["issueKey"])
 _register("user.search", search_users, ["query"])
 _register("user.findByEmail", find_user_by_email, ["email"])
+_register("project.watch", watch_project, ["projectKey"], needs_context=True)
+_register("project.unwatch", unwatch_project, ["projectKey"], needs_context=True)
+_register("project.watched", watched_projects, [], needs_context=True)

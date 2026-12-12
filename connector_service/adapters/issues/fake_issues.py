@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from connector_service.core.errors import ConnectorError
 from connector_service.core.issues import (
-    Comment, CommentPage, CreatedIssue, Issue, IssuePage, IssueType, IssueUser, Project,
-    ProjectPage, Transition,
+    Comment, CommentPage, CreatedIssue, Issue, IssuePage, IssueType, IssueUser, IssueWebhook,
+    Project, ProjectPage, Transition,
 )
 from connector_service.ports.issue_service import IssueService
+from connector_service.ports.issue_watch_service import IssueWatchService
 
 _WHEN = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
 _PROJECTS = (Project("10000", "FAKE", "Fake project"), Project("10001", "DEMO", "Demo project"))
@@ -29,7 +30,25 @@ def _issue(key: str) -> Issue:
     )
 
 
-class FakeIssues(IssueService):
+class FakeIssues(IssueService, IssueWatchService):
+    def __init__(self) -> None:
+        self.webhooks: dict[str, tuple[str, tuple[str, ...]]] = {}  # id -> (url, projects)
+        self._made = 0
+
+    async def register_webhook(self, credential, url, projects) -> IssueWebhook:
+        self._made += 1
+        self.webhooks[str(self._made)] = (url, tuple(projects))
+        return IssueWebhook(str(self._made), datetime.now(timezone.utc) + timedelta(days=30))
+
+    async def refresh_webhook(self, credential, webhook_id) -> datetime:
+        return datetime.now(timezone.utc) + timedelta(days=30)
+
+    async def delete_webhook(self, credential, webhook_id) -> None:
+        self.webhooks.pop(webhook_id, None)
+
+    async def list_webhooks(self, credential) -> list[str]:
+        return list(self.webhooks)
+
     async def list_projects(self, credential, page_token=None, limit=50) -> ProjectPage:
         return ProjectPage(list(_PROJECTS)[:limit])
 

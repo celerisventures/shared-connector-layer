@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -11,16 +11,22 @@ from connector_service.adapters.issues.adf import from_adf, to_adf
 from connector_service.adapters.issues.jira_api import call_jira, unexpected
 from connector_service.core.errors import ConnectorError
 from connector_service.core.issues import (
-    Comment, CommentPage, CreatedIssue, Issue, IssuePage, IssueType, IssueUser, Project,
-    ProjectPage, Transition,
+    Comment, CommentPage, CreatedIssue, Issue, IssuePage, IssueType, IssueUser, IssueWebhook,
+    Project, ProjectPage, Transition,
 )
 from connector_service.ports.issue_service import IssueService
+from connector_service.ports.issue_watch_service import IssueWatchService
 
 ISSUE_FIELDS = (
     "summary", "status", "issuetype", "assignee", "priority", "labels", "description",
     "created", "updated", "project",
 )
 MAX_PAGE = 100
+WEBHOOK_EVENTS = (
+    "jira:issue_created", "jira:issue_updated", "jira:issue_deleted",
+    "comment_created", "comment_updated", "comment_deleted",
+)
+WEBHOOK_LIFETIME = timedelta(days=30)
 
 
 @contextmanager
@@ -92,7 +98,7 @@ def _fields(changes: dict) -> dict:
     return fields
 
 
-class JiraIssues(IssueService):
+class JiraIssues(IssueService, IssueWatchService):
     def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._transport = transport
 
@@ -201,3 +207,35 @@ class JiraIssues(IssueService):
 
     async def me(self, credential) -> IssueUser:
         return _user(await self._call("GET", "myself", credential))
+
+    async def register_webhook(self, credential, url, projects) -> IssueWebhook:
+        names = ",".join(f'"{key}"' for key in projects)  # keys are checked by the caller
+        body = await self._call("POST", "webhook", credential, json={
+            "url": url,
+            "webhooks": [{"jqlFilter": f"project IN ({names})", "events": list(WEBHOOK_EVENTS)}],
+        })
+        with _reading():
+            result = body["webhookRegistrationResult"][0]
+            made = result.get("createdWebhookId")
+        if made is None:
+            raise ConnectorError("PROVIDER_ERROR", "Jira would not register the webhook")
+        return IssueWebhook(str(made), datetime.now(timezone.utc) + WEBHOOK_LIFETIME)
+
+    async def refresh_webhook(self, credential, webhook_id) -> datetime:
+        body = await self._call(
+            "PUT", "webhook/refresh", credential, json={"webhookIds": [int(webhook_id)]}
+        )
+        try:
+            return datetime.fromisoformat(body["expirationDate"])
+        except (KeyError, TypeError, ValueError):
+            return datetime.now(timezone.utc) + WEBHOOK_LIFETIME
+
+    async def delete_webhook(self, credential, webhook_id) -> None:
+        await self._call("DELETE", "webhook", credential, json={"webhookIds": [int(webhook_id)]})
+
+    async def list_webhooks(self, credential) -> list[str]:
+        body = await self._call(
+            "GET", "webhook", credential, params={"startAt": 0, "maxResults": MAX_PAGE}
+        )
+        with _reading():
+            return [str(hook["id"]) for hook in body["values"]]

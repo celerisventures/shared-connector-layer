@@ -40,7 +40,21 @@ PORTS = {
             "acquire_lock", "release_lock", "add_audit", "reserve_idempotency",
             "finish_idempotency", "get_cursor", "set_cursor",
             "get_watch", "find_watch_by_subscription", "save_watch", "delete_watch", "list_watches",
+            "get_issue_watch", "find_issue_watches", "save_issue_watch", "delete_issue_watch",
+            "list_issue_watches",
         },
+    ),
+    "issue_service": (
+        "IssueService",
+        {
+            "list_projects", "get_project", "list_issue_types", "search_issues", "get_issue",
+            "create_issue", "update_issue", "list_transitions", "transition_issue", "add_comment",
+            "get_comment", "list_comments", "search_users", "me",
+        },
+    ),
+    "issue_watch_service": (
+        "IssueWatchService",
+        {"register_webhook", "refresh_webhook", "delete_webhook", "list_webhooks"},
     ),
     "task_queue_service": ("TaskQueueService", {"enqueue", "claim", "complete", "fail"}),
 }

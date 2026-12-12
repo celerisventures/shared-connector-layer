@@ -84,3 +84,23 @@ class IssueUser:
     id: str
     name: str
     email: str | None
+
+
+@dataclass(frozen=True)
+class IssueWebhook:
+    id: str
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class IssueWatch:
+    """One connection's webhook: which projects, and whose account on which site."""
+
+    connection_id: str
+    product_id: str
+    site_id: str
+    site_host: str
+    user_id: str
+    webhook_id: str
+    projects: tuple[str, ...]
+    expires_at: datetime
