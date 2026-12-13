@@ -18,7 +18,7 @@ result; a different body is `IDEMPOTENCY_CONFLICT`; a request still running is
 python -m venv connector_service/.venv
 connector_service/.venv/Scripts/activate        # Windows
 source connector_service/.venv/bin/activate     # macOS / Linux
-pip install -r connector_service/requirements.txt
+pip install -r connector_service/requirements-dev.txt
 pytest connector_service/tests
 ```
 
@@ -30,7 +30,8 @@ Settings: copy `connector_service/.env.example` to `connector_service/.env`.
 python -m connector_service.app
 ```
 
-It listens on `127.0.0.1:5100` (`PORT`) and needs `APP_ENV`,
+It listens on `127.0.0.1:5100` (`PORT`) (production runs gunicorn in Docker
+instead: see `DEPLOY.md` at the repository root) and needs `APP_ENV`,
 `PRODUCTS`, `TOKEN_ENCRYPTION_KEY` and `MONGODB_URI`. It stops at
 startup if the database can't be set up. `GET /health` needs no secret.
 

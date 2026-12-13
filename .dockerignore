@@ -1,0 +1,15 @@
+.git
+.github
+VoiceLink-platform
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.env
+**/*.env
+**/*.log
+connector_service/tests
+connector_service/devtools
+connector_service/salesforce_apex
+Dockerfile
+docker-compose*.yml

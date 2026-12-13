@@ -1,0 +1,36 @@
+# Production on the droplet. CI copies this file to $DO_DEPLOY_PATH and runs
+#   IMAGE_TAG=<sha> docker compose -f docker-compose.prod.yml up -d
+# Settings come from connector.env next to this file (created by hand on the
+# server, never committed). A manual `docker compose up -d` without IMAGE_TAG
+# runs :latest, which CI also pushes on every main deploy.
+name: connector
+
+services:
+  api:
+    image: ghcr.io/celerisventures/shared-connector-layer:${IMAGE_TAG:-latest}
+    env_file: connector.env
+    ports:
+      # Loopback only: nginx on the droplet (port 80/443) proxies to it. Never
+      # publish on 0.0.0.0 - Docker-published ports bypass ufw.
+      - "127.0.0.1:${HOST_PORT:-5100}:5100"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5100/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  worker:
+    image: ghcr.io/celerisventures/shared-connector-layer:${IMAGE_TAG:-latest}
+    command: ["python", "-m", "connector_service.worker"]
+    env_file: connector.env
+    # The worker exits cleanly on KeyboardInterrupt; SIGINT takes that path.
+    # Claimed jobs have a lease, so even a hard kill only delays them.
+    stop_signal: SIGINT
+    stop_grace_period: 20s
+    restart: unless-stopped
+    logging: *logging
