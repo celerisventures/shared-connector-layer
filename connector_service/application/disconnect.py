@@ -112,8 +112,9 @@ async def disconnect(
                     credential = loaded
             except ConnectorError:
                 credential = None
+            hook_result = None
             if settings is not None and adapters is not None:
-                await run_disconnect_hook(
+                hook_result = await run_disconnect_hook(
                     connection.connector,
                     store=store,
                     secrets=secrets,
@@ -124,6 +125,12 @@ async def disconnect(
                     oauth_adapters=oauth_adapters,
                 )
             revoked, outcome = await _revoke(store, secrets, oauth_adapters, connection)
+            if hook_result is False:
+                revoked = False
+                if outcome == "ok":
+                    outcome = "PROVIDER_ERROR"
+            elif hook_result is True and revoked is None:
+                revoked = True
             await secrets.delete(connection_id)
             await store.set_connection_status(connection_id, "disconnected", "asked by product")
             await record(store, scope, connection_id, "disconnect", outcome)

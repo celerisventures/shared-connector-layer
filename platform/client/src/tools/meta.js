@@ -8,6 +8,7 @@ const META = {
   gdrive: { name: "Google Drive", kind: "files", icon: "Dr" },
   teams: { name: "Microsoft Teams", kind: "chat", icon: "T" },
   jira: { name: "Jira", kind: "issues", icon: "J" },
+  whatsapp: { name: "WhatsApp", kind: "messaging", icon: "W" },
 };
 
 export function toolMeta(id) {

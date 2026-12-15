@@ -164,6 +164,16 @@ export const ALLOWED_ACTIONS = {
       fields: [f("fileId", "text", true)],
     },
   },
+  whatsapp: {
+    "message.send": {
+      writes: true,
+      fields: [f("to", "text", true), f("text", "longtext", true)],
+    },
+    "media.get": {
+      writes: false,
+      fields: [f("mediaId", "text", true)],
+    },
+  },
 };
 
 export const TOOL_META = {
@@ -176,6 +186,7 @@ export const TOOL_META = {
   gdrive: { name: "Google Drive", kind: "files" },
   teams: { name: "Microsoft Teams", kind: "chat" },
   jira: { name: "Jira", kind: "issues" },
+  whatsapp: { name: "WhatsApp", kind: "messaging" },
 };
 
 export function isActionAllowed(connector, action) {

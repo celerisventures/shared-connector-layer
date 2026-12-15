@@ -12,6 +12,9 @@ import time
 
 import httpx
 
+from connector_service.adapters.whatsapp.matrix_sync import sync_enabled, sync_forever
+from connector_service.application.bridge_login import finish_open_pairings
+
 from connector_service.application.crm_events import queue_polls
 from connector_service.application.events import DELIVER_JOB, MAX_ATTEMPTS, delivery_handler
 from connector_service.application.job_handlers import build_handlers
@@ -74,6 +77,18 @@ async def queue_due(rounds: list, due: list[float], now: float) -> None:
             due[index] = now + every
 
 
+async def _pair_forever(store, settings: Settings) -> None:
+    from connector_service.config.registry import bridge_adapters
+
+    while True:
+        try:
+            bridge = bridge_adapters.get("whatsapp", use_fake=False)
+            await finish_open_pairings(store, bridge)
+        except Exception as error:
+            log.error("WhatsApp pairing check failed: %s", type(error).__name__)
+        await asyncio.sleep(2)
+
+
 async def run_forever(store, secrets, queue: TaskQueueService, settings: Settings) -> None:
     looks = build_handlers(
         settings=settings, store=store, secrets=secrets, queue=queue,
@@ -99,6 +114,10 @@ async def run_forever(store, secrets, queue: TaskQueueService, settings: Setting
     )
     rounds = periodic(settings, store, queue)
     due = [0.0] * len(rounds)
+    if not settings.use_fake_adapters and settings.mautrix_provisioning_url.strip():
+        asyncio.create_task(_pair_forever(store, settings))
+    if sync_enabled(settings):
+        asyncio.create_task(sync_forever(settings, store, queue))
     while True:
         try:
             await queue_due(rounds, due, time.monotonic())

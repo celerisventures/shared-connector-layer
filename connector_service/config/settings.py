@@ -95,6 +95,12 @@ class Settings:
     salesforce_client_secret: str = field(default="", repr=False)
     jira_client_id: str = ""
     jira_client_secret: str = field(default="", repr=False)
+    matrix_homeserver_url: str = ""
+    matrix_server_name: str = ""
+    matrix_bot_localpart: str = "connectorbot"
+    matrix_bot_access_token: str = field(default="", repr=False)
+    mautrix_provisioning_url: str = ""
+    mautrix_provisioning_secret: str = field(default="", repr=False)
     # B10: how often the worker sweeps connections for proactive health checks.
     connections_health_interval_seconds: int = 900
     connections_health_batch: int = 50
@@ -167,6 +173,12 @@ def load_settings(env: Mapping[str, str | None] | None = None) -> Settings:
         salesforce_client_secret=value("SALESFORCE_CLIENT_SECRET"),
         jira_client_id=value("JIRA_CLIENT_ID"),
         jira_client_secret=value("JIRA_CLIENT_SECRET"),
+        matrix_homeserver_url=value("MATRIX_HOMESERVER_URL").rstrip("/"),
+        matrix_server_name=value("MATRIX_SERVER_NAME"),
+        matrix_bot_localpart=value("MATRIX_BOT_LOCALPART", "connectorbot"),
+        matrix_bot_access_token=value("MATRIX_BOT_ACCESS_TOKEN"),
+        mautrix_provisioning_url=value("MAUTRIX_PROVISIONING_URL").rstrip("/"),
+        mautrix_provisioning_secret=value("MAUTRIX_PROVISIONING_SECRET"),
         connections_health_interval_seconds=max(
             60, int(value("CONNECTIONS_HEALTH_INTERVAL_SECONDS", "900"))
         ),

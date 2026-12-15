@@ -11,6 +11,7 @@ const LOGO_SRC = {
   gcalendar: `/logos/gcalendar.svg?v=${LOGO_VER}`,
   gdrive: `/logos/gdrive.svg?v=${LOGO_VER}`,
   teams: `/logos/teams.svg?v=${LOGO_VER}`,
+  whatsapp: `/logos/whatsapp.svg?v=${LOGO_VER}`,
 };
 
 export default function ToolIcon({ id, className = "tool-icon" }) {

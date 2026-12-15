@@ -30,6 +30,10 @@ describe("ConnectedApps page", () => {
       expect(screen.getByRole("heading", { name: "Connected Apps" })).toBeTruthy();
     });
     expect(document.querySelector('[data-tool="slack"]')).toBeTruthy();
+    expect(screen.getByRole("link", { name: /WhatsApp/i })).toBeTruthy();
+    expect(
+      document.querySelector('[data-tool="whatsapp"] [data-tool-icon="whatsapp"] img'),
+    ).toBeTruthy();
     expect(
       document.querySelector('[data-tool="slack"] [data-tool-icon="slack"] img'),
     ).toBeTruthy();

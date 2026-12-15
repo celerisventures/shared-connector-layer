@@ -19,12 +19,26 @@ async def _probe(
     credential,
     *,
     use_fake: bool,
+    login_id: str | None = None,
+    bridge_login=None,
 ) -> None:
     """Light vendor call that surfaces revoked tokens as NEEDS_RECONNECT."""
     if use_fake or isinstance(credential, KeyCredential):
         return
     if not isinstance(credential, OAuthCredential):
         return
+    if connector == "whatsapp":
+        if credential.access_token == "fake-whatsapp-token":
+            return
+        service = bridge_login
+        if service is None:
+            from connector_service.config.registry import bridge_adapters
+
+            service = bridge_adapters.get("whatsapp", use_fake=False)
+        status = await service.login_status(login_id or credential.account_id or "")
+        if status == "logged_out":
+            raise ConnectorError("NEEDS_RECONNECT", "Reconnect WhatsApp")
+        return status == "connected"
     token = credential.access_token
     if connector == "slack":
         from connector_service.adapters.chat.slack_api import call_slack
@@ -86,6 +100,7 @@ async def check_connection(
     product_id: str,
     connection_id: str,
     use_fake: bool,
+    bridge_login=None,
 ) -> None:
     """Mark revoked accounts needs_attention without a user-triggered action."""
     connection = await store.get_connection(Scope(product_id), connection_id)
@@ -99,7 +114,15 @@ async def check_connection(
                 oauth_adapters=oauth_adapters,
                 connection=connection,
             )
-            await _probe(connection.connector, credential, use_fake=use_fake)
+            linked = await _probe(
+                connection.connector,
+                credential,
+                use_fake=use_fake,
+                login_id=connection.account_id,
+                bridge_login=bridge_login,
+            )
+            if linked and connection.status == "needs_attention":
+                await store.set_connection_status(connection.id, "connected", "")
     except ConnectorError as error:
         # Transient limits / provider blips: leave status; revoked already marked.
         if error.code in ("RATE_LIMITED", "PROVIDER_ERROR") and error.retryable:

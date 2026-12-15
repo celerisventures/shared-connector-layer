@@ -21,12 +21,14 @@ from connector_service.application import (  # noqa: F401  (registers)
     drive_actions,
     email_actions,
     issue_actions,
+    whatsapp_actions,
 )
 from connector_service.application.actions import ActionRegistry
 from connector_service.application.actions import actions as default_actions
 from connector_service.config.registry import AdapterRegistry
 from connector_service.config.registry import adapters as default_adapters
 from connector_service.config.registry import oauth_adapters as default_oauth_adapters
+from connector_service.config.registry import bridge_adapters as default_bridge_adapters
 from connector_service.config.registry import raw_adapters as default_raw_adapters
 from connector_service.config.settings import Settings, load_settings
 from connector_service.config.wiring import build_services
@@ -44,6 +46,7 @@ def create_app(
     oauth_adapters: AdapterRegistry = default_oauth_adapters,
     actions: ActionRegistry = default_actions,
     raw_adapters: AdapterRegistry = default_raw_adapters,
+    bridge_adapters: AdapterRegistry = default_bridge_adapters,
     queue: TaskQueueService | None = None,
 ) -> Flask:
     app = Flask(__name__)
@@ -85,6 +88,7 @@ def create_app(
             oauth_adapters=oauth_adapters,
             actions=actions,
             raw_adapters=raw_adapters,
+            bridge_adapters=bridge_adapters,
         )
     )
     app.register_blueprint(

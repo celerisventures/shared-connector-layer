@@ -114,6 +114,19 @@ const ALLOWED = {
       fields: [{ name: "fileId", type: "text", required: true }],
     },
   },
+  whatsapp: {
+    "message.send": {
+      writes: true,
+      fields: [
+        { name: "to", type: "text", required: true },
+        { name: "text", type: "longtext", required: true },
+      ],
+    },
+    "media.get": {
+      writes: false,
+      fields: [{ name: "mediaId", type: "text", required: true }],
+    },
+  },
 };
 
 function crmActions() {
@@ -200,7 +213,7 @@ function emailActions() {
   };
 }
 
-const SEVEN = [
+const TOOLS = [
   "slack",
   "gmail",
   "outlook",
@@ -208,6 +221,7 @@ const SEVEN = [
   "salesforce",
   "gcalendar",
   "gdrive",
+  "whatsapp",
 ];
 
 beforeEach(() => {
@@ -215,9 +229,11 @@ beforeEach(() => {
 });
 
 describe("sampleApi.tools", () => {
-  it("returns the seven connectors", async () => {
+  it("returns every sample connector", async () => {
     const data = await sampleApi.tools();
-    expect(data.tools.map((t) => t.id).sort()).toEqual([...SEVEN].sort());
+    expect(data.tools.map((t) => t.id).sort()).toEqual([...TOOLS].sort());
+    const whatsapp = data.tools.find((t) => t.id === "whatsapp");
+    expect(whatsapp).toMatchObject({ name: "WhatsApp", kind: "messaging" });
   });
 
   it("matches allow-list action names, fields, and enabled:true", async () => {
@@ -347,5 +363,18 @@ describe("sampleApi connections and actions", () => {
         web_url: expect.any(String),
       }),
     );
+
+    const { connection: whatsapp } = await sampleApi.connect("whatsapp");
+    const { result: waSent } = await sampleApi.runAction(
+      whatsapp.id,
+      "message.send",
+      { to: "919800000000", text: "hello" },
+    );
+    expect(waSent).toEqual({
+      messageId: "FAKE-000000000001",
+      to: "919800000000",
+      sentAt: "2026-01-15T12:00:00.000Z",
+    });
+    expect(JSON.stringify(waSent)).not.toContain("hello");
   });
 });

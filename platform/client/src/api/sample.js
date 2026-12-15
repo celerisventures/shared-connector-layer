@@ -166,6 +166,16 @@ export const ALLOWED_ACTIONS = {
       fields: [f("fileId", "text", true)],
     },
   },
+  whatsapp: {
+    "message.send": {
+      writes: true,
+      fields: [f("to", "text", true), f("text", "longtext", true)],
+    },
+    "media.get": {
+      writes: false,
+      fields: [f("mediaId", "text", true)],
+    },
+  },
 };
 
 const TOOL_META = {
@@ -176,6 +186,7 @@ const TOOL_META = {
   salesforce: { name: "Salesforce", kind: "crm" },
   gcalendar: { name: "Google Calendar", kind: "calendar" },
   gdrive: { name: "Google Drive", kind: "files" },
+  whatsapp: { name: "WhatsApp", kind: "messaging" },
 };
 
 let currentUser = null;
@@ -242,10 +253,24 @@ function sampleResult(connector, action, payload) {
         email: payload.email || "sample.user@example.com",
       };
     case "message.send":
+      if (connector === "whatsapp") {
+        return {
+          messageId: "FAKE-000000000001",
+          to: payload.to || "919800000000",
+          sentAt: "2026-01-15T12:00:00.000Z",
+        };
+      }
       return {
         message_id: "msg_sample_1",
         channel_id: payload.target || "C_GENERAL",
         sent_at: "2026-01-15T12:00:00.000Z",
+      };
+    case "media.get":
+      return {
+        mimeType: "image/png",
+        filename: "photo.png",
+        contentBase64:
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
       };
     case "contact.list":
     case "contact.search":
@@ -588,6 +613,7 @@ export const sampleApi = {
         { id: "microsoft", configured: false },
         { id: "hubspot", configured: true },
         { id: "salesforce", configured: false },
+        { id: "whatsapp", configured: false },
       ],
     };
   },

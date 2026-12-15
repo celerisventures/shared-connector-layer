@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from connector_service.core.chat import ChannelWatch
 from connector_service.core.issues import IssueWatch
 from connector_service.core.connections import Connection, IdempotencyRecord, Scope
+from connector_service.core.messaging import MediaPointer
 from connector_service.ports.metadata_store_service import MetadataStoreService
 
 CONNECTION_STATUSES = ("connected", "needs_attention", "disconnected")
@@ -38,6 +39,7 @@ class MemoryMetadataStore(MetadataStoreService):
         self._health_checked_at: dict[str, datetime] = {}
         self._watches: dict[tuple[str, str], ChannelWatch] = {}
         self._issue_watches: dict[str, IssueWatch] = {}
+        self._media: dict[str, MediaPointer] = {}
 
     async def create_connection(
         self, scope: Scope, connector: str, account_label: str, reference: str | None = None,
@@ -77,13 +79,18 @@ class MemoryMetadataStore(MetadataStoreService):
         if connection_id in self._connections:
             self._health_checked_at[connection_id] = self._now()
 
-    async def set_connection_status(self, connection_id: str, status: str, reason: str = "") -> None:
+    async def set_connection_status(
+        self, connection_id: str, status: str, reason: str = "", account_id: str | None = None,
+    ) -> None:
         if status not in CONNECTION_STATUSES:
             raise ValueError(f"Unknown connection status: {status}")
         with self._guard:
             if connection_id in self._connections:
+                fields = {"status": status, "status_reason": reason}
+                if account_id:
+                    fields["account_id"] = account_id
                 self._connections[connection_id] = replace(
-                    self._connections[connection_id], status=status
+                    self._connections[connection_id], **fields
                 )
 
     async def save_oauth_state(self, state: str, data: dict, ttl_seconds: int) -> None:
@@ -189,3 +196,15 @@ class MemoryMetadataStore(MetadataStoreService):
 
     async def list_issue_watches(self) -> list[IssueWatch]:
         return list(self._issue_watches.values())
+
+    async def save_media_pointer(self, pointer: MediaPointer) -> None:
+        self._media[pointer.id] = pointer
+
+    async def get_media_pointer(self, pointer_id: str) -> MediaPointer | None:
+        pointer = self._media.get(pointer_id)
+        if pointer is None:
+            return None
+        if pointer.expires_at <= self._now():
+            self._media.pop(pointer_id, None)
+            return None
+        return pointer

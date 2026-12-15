@@ -21,6 +21,7 @@ CONNECTORS = {
     "gcalendar": "calendar",
     "gdrive": "files",
     "jira": "issues",
+    "whatsapp": "messaging",
 }
 
 
@@ -62,6 +63,9 @@ adapters.register("outlook", fake=FakeEmail)
 
 # The sign-in half of each adapter, keyed the same way.
 oauth_adapters = AdapterRegistry()
+
+# Bridge logins (pairing, status, logout). Same shape as oauth_adapters.
+bridge_adapters = AdapterRegistry()
 
 
 def _slack_oauth():
@@ -278,3 +282,28 @@ def _jira_issues():
 
 
 adapters.register("jira", real=_jira_issues)
+
+from connector_service.adapters.whatsapp.fake_whatsapp import FakeWhatsApp  # noqa: E402
+
+adapters.register("whatsapp", fake=FakeWhatsApp)
+bridge_adapters.register("whatsapp", fake=FakeWhatsApp)
+
+
+def _whatsapp_provisioning():
+    from connector_service.adapters.whatsapp.mautrix_provisioning import MautrixProvisioning
+    from connector_service.config.settings import load_settings
+
+    return MautrixProvisioning(load_settings())
+
+
+bridge_adapters.register("whatsapp", real=_whatsapp_provisioning)
+
+
+def _whatsapp_messaging():
+    from connector_service.adapters.whatsapp.mautrix_messaging import MautrixMessaging
+    from connector_service.config.settings import load_settings
+
+    return MautrixMessaging(load_settings())
+
+
+adapters.register("whatsapp", real=_whatsapp_messaging)

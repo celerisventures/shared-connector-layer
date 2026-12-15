@@ -1,0 +1,43 @@
+# One homeserver: connector.local, the synapse service below.
+# Every WhatsApp login is a linked device on that homeserver. Products are not
+# given its URL, the bot token, or the provisioning secret.
+# End-to-bridge encryption stays off. Bridged rooms are plaintext to anyone
+# who has the bot token or the database. This buffer is not a product API.
+# History sync stays off: request_full_sync false, max_initial_conversations 0.
+# Do not turn history sync on to import old chats.
+
+name: connector-whatsapp
+
+services:
+  synapse:
+    image: matrixdotorg/synapse:latest
+    profiles: ["whatsapp"]
+    ports:
+      - "127.0.0.1:8008:8008"
+    environment:
+      SYNAPSE_SERVER_NAME: ${MATRIX_SERVER_NAME:-connector.local}
+      SYNAPSE_REPORT_STATS: "no"
+    volumes:
+      - synapse-data:/data
+      - bridge-data:/bridge:ro
+      - ./synapse-start.sh:/synapse-start.sh:ro
+    entrypoint: ["/bin/bash", "/synapse-start.sh"]
+
+  mautrix-whatsapp:
+    image: dock.mau.dev/mautrix/whatsapp:latest
+    profiles: ["whatsapp"]
+    depends_on:
+      - synapse
+    ports:
+      - "127.0.0.1:29318:29318"
+    environment:
+      MATRIX_SERVER_NAME: ${MATRIX_SERVER_NAME:-connector.local}
+      MAUTRIX_PROVISIONING_SECRET: ${MAUTRIX_PROVISIONING_SECRET:?Set MAUTRIX_PROVISIONING_SECRET in the environment. Do not commit it.}
+    volumes:
+      - bridge-data:/data
+      - ./configure-bridge.sh:/configure-bridge.sh:ro
+    entrypoint: ["/bin/bash", "/configure-bridge.sh"]
+
+volumes:
+  synapse-data:
+  bridge-data:
