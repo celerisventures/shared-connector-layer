@@ -135,6 +135,14 @@ def load_settings(env: Mapping[str, str | None] | None = None) -> Settings:
 
     products = _products(value("PRODUCTS"))
 
+    public_base_url = value("PUBLIC_BASE_URL").rstrip("/")
+    # Google, Microsoft, Slack, HubSpot and Salesforce all refuse a plain-http
+    # redirect URL away from localhost, and a product's bearer secret would
+    # travel in cleartext. Empty is still allowed here: whatever needs the
+    # address (OAuth, Teams watches) says so when it runs.
+    if public_base_url and app_env == "production" and not public_base_url.startswith("https://"):
+        raise RuntimeError("PUBLIC_BASE_URL must start with https:// in production")
+
     return Settings(
         webhooks=_webhooks(value, [product_id for product_id, _ in products], app_env),
         app_env=app_env,
@@ -144,7 +152,7 @@ def load_settings(env: Mapping[str, str | None] | None = None) -> Settings:
         token_encryption_key=value("TOKEN_ENCRYPTION_KEY"),
         mongodb_uri=value("MONGODB_URI"),
         mongodb_db=value("MONGODB_DB", "connector_service"),
-        public_base_url=value("PUBLIC_BASE_URL").rstrip("/"),
+        public_base_url=public_base_url,
         allowed_return_urls=tuple(
             url.strip() for url in value("ALLOWED_RETURN_URLS").split(",") if url.strip()
         ),

@@ -76,6 +76,21 @@ def test_startup_fails_when_fakes_are_on_in_production():
         load(APP_ENV="production", USE_FAKE_ADAPTERS="true")
 
 
+@pytest.mark.parametrize("url", ["http://connector.celerisone.com", "http://203.0.113.10"])
+def test_plain_http_public_base_url_is_refused_in_production(url):
+    with pytest.raises(RuntimeError, match="PUBLIC_BASE_URL"):
+        load(APP_ENV="production", PUBLIC_BASE_URL=url)
+
+
+def test_https_public_base_url_loses_its_trailing_slash():
+    settings = load(APP_ENV="production", PUBLIC_BASE_URL="https://connector.celerisone.com/")
+    assert settings.public_base_url == "https://connector.celerisone.com"
+
+
+def test_plain_http_public_base_url_is_allowed_outside_production():
+    assert load(APP_ENV="development", PUBLIC_BASE_URL="http://127.0.0.1:5100").public_base_url
+
+
 def test_unclear_fake_flag_is_refused():
     with pytest.raises(RuntimeError, match="USE_FAKE_ADAPTERS"):
         load(APP_ENV="development", USE_FAKE_ADAPTERS="yes please")

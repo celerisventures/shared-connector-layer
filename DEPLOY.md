@@ -12,7 +12,7 @@ The same image runs as two containers:
 
 | Container | Command | Notes |
 |---|---|---|
-| `connector-api-1` | gunicorn, 2 workers × 4 threads | `127.0.0.1:5100` only; nginx on port 80 proxies to it |
+| `connector-api-1` | gunicorn, 2 workers × 4 threads | `127.0.0.1:5100` only; nginx on 80/443 proxies to it |
 | `connector-worker-1` | `python -m connector_service.worker` | no port; polls mail, calendar, drive and health |
 
 MongoDB is Atlas. No database runs on the droplet.
@@ -38,7 +38,7 @@ sudo usermod -aG docker "$DEPLOY_USER"      # the user CI connects as; log in ag
 mkdir -p ~/connector                          # as the deploy user
 # Copy connector_service/.env.example to ~/connector/connector.env and fill it in:
 #   APP_ENV=production, PRODUCTS, TOKEN_ENCRYPTION_KEY, MONGODB_URI,
-#   PUBLIC_BASE_URL=http://<droplet-ip>, provider client IDs/secrets ...
+#   PUBLIC_BASE_URL=https://connector.celerisone.com, provider client IDs/secrets ...
 chmod 600 ~/connector/connector.env
 ```
 
@@ -49,19 +49,55 @@ If it is lost, every stored credential has to be reconnected.
 
 Network Access: add the droplet's public IP.
 
-### nginx
+### DNS
 
-The api container listens on `127.0.0.1:5100` only. nginx on port 80 is the
-public entry point:
+`connector.celerisone.com` needs an A record pointing at the droplet's public IP.
+Check it has propagated before running certbot, which fails if the name does not
+resolve to this machine:
 
 ```bash
-sudo cp deploy/nginx-connector.conf /etc/nginx/sites-available/connector   # copy the file up first
+dig +short connector.celerisone.com
+```
+
+### nginx and HTTPS
+
+The api container listens on `127.0.0.1:5100` only. nginx is the public entry
+point, on 443 once certbot has run:
+
+The droplet has no checkout of this repo - CI only copies `docker-compose.prod.yml` -
+so `deploy/nginx-connector.conf` has to be transferred. From a checkout on your own
+machine:
+
+```bash
+scp deploy/nginx-connector.conf <deploy-user>@<droplet-ip>:/tmp/nginx-connector.conf
+```
+
+`scp` cannot write to `/etc/nginx` directly: it connects as the deploy user, not root.
+Then on the droplet:
+
+```bash
+sudo install -m 644 -o root -g root /tmp/nginx-connector.conf /etc/nginx/sites-available/connector
 sudo rm -f /etc/nginx/sites-enabled/default
 sudo ln -s /etc/nginx/sites-available/connector /etc/nginx/sites-enabled/connector
 sudo nginx -t && sudo systemctl reload nginx
+rm /tmp/nginx-connector.conf
+
+sudo apt install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d connector.celerisone.com    # choose the redirect option
 ```
 
-Then set `PUBLIC_BASE_URL=http://<droplet-ip>` (no port) in `connector.env`.
+certbot adds the `listen 443` block with the certificate paths, turns the port 80
+block into an http -> https redirect, and installs a systemd timer that renews the
+certificate automatically (`sudo certbot renew --dry-run` checks it).
+
+**The live file now differs from `deploy/nginx-connector.conf` in this repo**, which
+is only the pre-certbot version. Copying it up again drops the TLS block, so re-run
+the same `certbot --nginx` command afterwards - it is idempotent.
+
+Then set `PUBLIC_BASE_URL=https://connector.celerisone.com` (no port, no trailing
+slash) in `connector.env`, and make sure every entry in `ALLOWED_RETURN_URLS` uses
+that same scheme and host - they are matched exactly. The service refuses to start
+in production if `PUBLIC_BASE_URL` is not `https://`.
 
 ### Firewall
 
@@ -98,17 +134,36 @@ docker compose -f docker-compose.prod.yml restart     # after editing connector.
 **Rolling back:** re-run an older successful "Deploy" run from the Actions tab.
 Or, on the droplet, set `IMAGE_TAG=<older sha>` in `~/connector/.env` and run `up -d`.
 
-## Limitation: plain HTTP on an IP address
+## Moving to the subdomain
 
-The service is reached at `http://<droplet-ip>`, which has two consequences:
+Changing `PUBLIC_BASE_URL` changes every address a provider was told to call, so
+each one has to be updated by hand or sign-in breaks. Redirect URLs are matched
+exactly - scheme, host and path.
 
-- **Connecting accounts (OAuth) won't work for most providers.** Google, Microsoft,
-  Slack, HubSpot and Salesforce accept `http://` redirect URLs only for `localhost`.
-  Google also rejects bare IP addresses in redirect URLs. Slack event subscriptions
-  need HTTPS as well. API calls, the worker, and accounts that are already connected are unaffected.
-- **Product secrets travel unencrypted.** A product that calls from another machine
-  sends its bearer secret in cleartext. HTTPS (certbot on the same nginx, once there is a hostname) fixes this.
+| Provider | Update |
+|---|---|
+| Google Cloud | redirect URI `https://connector.celerisone.com/v1/oauth/gmail/callback` |
+| Entra (Outlook) | redirect URI `.../v1/oauth/outlook/callback` (Web platform) |
+| Entra (Teams) | redirect URI `.../v1/oauth/teams/callback` |
+| Slack | redirect URL `.../v1/oauth/slack/callback` **and** Event Subscriptions `https://connector.celerisone.com/v1/webhooks/slack` |
+| HubSpot | redirect URL `.../v1/oauth/hubspot/callback` **and** the app's webhook URL `https://connector.celerisone.com/v1/webhooks/hubspot` |
+| Salesforce | External Client App callback `.../v1/oauth/salesforce/callback`; also `ENDPOINT` in `connector_service/salesforce_apex/ConnectorWebhook.cls` and Remote Site Settings, in every org |
 
-If OAuth is needed later without buying a domain, a free hostname that resolves
-to the IP (`<ip-with-dashes>.sslip.io`) can get a Let's Encrypt certificate
-behind nginx or Caddy. Then set `PUBLIC_BASE_URL` to that `https://` address.
+Two things keep using the old address until they are redone:
+
+- **Teams channel watches.** Graph stores the notification URL when the subscription
+  is made and renewal only extends its expiry, so live watches still point at the old
+  host. Run `channel.unwatch` then `channel.watch` for each watched channel.
+- **Products.** Point VoiceLink's connector base URL at `https://connector.celerisone.com`.
+  Their bearer secret now travels encrypted; on the bare IP it did not.
+
+Accounts that are already connected keep working - stored tokens are unaffected and
+refreshing does not re-check the redirect URL.
+
+After editing `connector.env`:
+
+```bash
+cd ~/connector
+docker compose -f docker-compose.prod.yml restart     # api and worker both read it
+curl -fsS https://connector.celerisone.com/health
+```
