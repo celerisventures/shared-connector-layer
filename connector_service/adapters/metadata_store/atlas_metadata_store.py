@@ -23,11 +23,12 @@ from connector_service.adapters.metadata_store.memory_metadata_store import (
 from connector_service.core.chat import ChannelWatch, Watcher
 from connector_service.core.connections import Connection, IdempotencyRecord, Scope
 from connector_service.core.issues import IssueWatch
+from connector_service.core.messaging import MediaPointer
 from connector_service.ports.metadata_store_service import MetadataStoreService
 
 COLLECTIONS = (
     "connections", "oauth_states", "secrets", "locks", "audit", "idempotency", "cursors",
-    "channel_watches", "issue_watches",
+    "channel_watches", "issue_watches", "media_pointers",
 )
 
 
@@ -48,6 +49,7 @@ def _connection(doc: dict) -> Connection:
     return Connection(
         doc["_id"], scope, doc["connector"], doc["status"], doc["account_label"],
         _aware(doc["created_at"]), doc.get("reference"), doc.get("account_id"),
+        doc.get("status_reason") or "",
     )
 
 
@@ -65,7 +67,7 @@ class AtlasMetadataStore(MetadataStoreService):
         self._db["connections"].create_index([("product_id", 1)])
         self._db["channel_watches"].create_index([("subscription_id", 1)])
         self._db["issue_watches"].create_index([("webhook_id", 1)])
-        for name in ("oauth_states", "locks", "idempotency"):
+        for name in ("oauth_states", "locks", "idempotency", "media_pointers"):
             self._db[name].create_index("expires_at", expireAfterSeconds=0)
 
     async def create_connection(
@@ -125,13 +127,18 @@ class AtlasMetadataStore(MetadataStoreService):
             {"$set": {"last_health_check_at": self._now()}},
         )
 
-    async def set_connection_status(self, connection_id: str, status: str, reason: str = "") -> None:
+    async def set_connection_status(
+        self, connection_id: str, status: str, reason: str = "", account_id: str | None = None,
+    ) -> None:
         if status not in CONNECTION_STATUSES:
             raise ValueError(f"Unknown connection status: {status}")
+        fields = {"status": status, "status_reason": reason}
+        if account_id:
+            fields["account_id"] = account_id
         await asyncio.to_thread(
             self._db["connections"].update_one,
             {"_id": connection_id},
-            {"$set": {"status": status, "status_reason": reason}},
+            {"$set": fields},
         )
 
     async def save_oauth_state(self, state: str, data: dict, ttl_seconds: int) -> None:
@@ -344,3 +351,29 @@ class AtlasMetadataStore(MetadataStoreService):
 
     async def list_issue_watches(self) -> list[IssueWatch]:
         return await self._find_issue_watches({})
+
+    async def save_media_pointer(self, pointer: MediaPointer) -> None:
+        doc = {
+            "_id": pointer.id,
+            "connection_id": pointer.connection_id,
+            "mxc": pointer.mxc,
+            "mime_type": pointer.mime_type,
+            "filename": pointer.filename,
+            "expires_at": pointer.expires_at,
+        }
+        await asyncio.to_thread(
+            self._db["media_pointers"].replace_one, {"_id": pointer.id}, doc, True
+        )
+
+    async def get_media_pointer(self, pointer_id: str) -> MediaPointer | None:
+        doc = await asyncio.to_thread(self._db["media_pointers"].find_one, {"_id": pointer_id})
+        if not doc:
+            return None
+        expires_at = _aware(doc["expires_at"])
+        if expires_at <= self._now():
+            await asyncio.to_thread(self._db["media_pointers"].delete_one, {"_id": pointer_id})
+            return None
+        return MediaPointer(
+            doc["_id"], doc["connection_id"], doc["mxc"], doc["mime_type"],
+            doc["filename"], expires_at,
+        )

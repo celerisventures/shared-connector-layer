@@ -21,6 +21,7 @@ class Connection:
     created_at: datetime
     reference: str | None = None  # the product's own note, e.g. which customer
     account_id: str | None = None  # the provider's id for the account
+    status_reason: str = ""
 
 
 @dataclass(frozen=True)

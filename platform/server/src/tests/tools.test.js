@@ -5,6 +5,7 @@ import request from "supertest";
 import { createApp } from "../app.js";
 import { assertTestDatabase } from "../config.js";
 import { createConnectorClient } from "../connector/client.js";
+import { ALLOWED_ACTIONS, TOOL_META } from "../connector/policy.js";
 import { User } from "../models/User.js";
 import { Session } from "../models/Session.js";
 import { startStubService } from "./stubService.js";
@@ -15,6 +16,24 @@ const SECRET = "tools-test-secret";
 function platform(agent) {
   return agent.set("X-Requested-With", "platform");
 }
+
+describe("whatsapp catalog allow list", () => {
+  it("enables message.send and media.get", () => {
+    const send = ALLOWED_ACTIONS.whatsapp["message.send"];
+    const media = ALLOWED_ACTIONS.whatsapp["media.get"];
+    assert.equal(TOOL_META.whatsapp.name, "WhatsApp");
+    assert.equal(TOOL_META.whatsapp.kind, "messaging");
+    assert.equal(send.writes, true);
+    assert.deepEqual(send.fields, [
+      { name: "to", type: "text", required: true },
+      { name: "text", type: "longtext", required: true },
+    ]);
+    assert.equal(media.writes, false);
+    assert.deepEqual(media.fields, [
+      { name: "mediaId", type: "text", required: true },
+    ]);
+  });
+});
 
 describe("/api/tools", () => {
   let stub;

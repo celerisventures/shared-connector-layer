@@ -12,13 +12,15 @@ from flask import Blueprint, g, request
 from connector_service.api.auth import authenticate, read_scope
 from connector_service.api.responses import ok
 from connector_service.application.actions import ActionRegistry
-from connector_service.application.catalog import list_connectors
+from connector_service.application.bridge_login import start_bridge_session
+from connector_service.application.catalog import is_bridge, list_connectors
 from connector_service.application.connections import create_fake_connection, list_connections
 from connector_service.application.disconnect import disconnect
 from connector_service.application.oauth_flow import start_session
 from connector_service.application.passthrough import run_passthrough
 from connector_service.application.run_action import run_action
 from connector_service.config.registry import AdapterRegistry
+from connector_service.config.registry import bridge_adapters as default_bridge_adapters
 from connector_service.config.settings import Settings
 from connector_service.core.errors import ConnectorError
 from connector_service.ports.metadata_store_service import MetadataStoreService
@@ -47,6 +49,7 @@ def v1_blueprint(
     oauth_adapters: AdapterRegistry,
     actions: ActionRegistry,
     raw_adapters: AdapterRegistry,
+    bridge_adapters: AdapterRegistry = default_bridge_adapters,
 ) -> Blueprint:
     v1 = Blueprint("v1", __name__, url_prefix="/v1")
 
@@ -70,6 +73,7 @@ def v1_blueprint(
                     raw_adapters=raw_adapters,
                     actions=actions,
                     use_fake=settings.use_fake_adapters,
+                    bridge_adapters=bridge_adapters,
                 )
             }
         )
@@ -112,7 +116,7 @@ def v1_blueprint(
 
     @v1.post("/connections/session")
     async def session():
-        metadata, _ = services()
+        metadata, resolver = services()
         body = _json_object()
         for name in ("connector", "returnUrl"):
             if not isinstance(body.get(name), str) or not body[name]:
@@ -125,6 +129,19 @@ def v1_blueprint(
             isinstance(site_url, str) and site_url.startswith("https://") and len(site_url) <= 255
         ):
             raise ConnectorError("INVALID_INPUT", "siteUrl must be an https:// address")
+        if is_bridge(body["connector"], bridge_adapters, use_fake=settings.use_fake_adapters):
+            paired = await start_bridge_session(
+                settings=settings,
+                store=metadata,
+                secrets=resolver,
+                bridge_adapters=bridge_adapters,
+                scope=g.scope,
+                connector=body["connector"],
+                return_url=body["returnUrl"],
+                phone=body.get("phone"),
+                reference=reference,
+            )
+            return ok(paired)
         connect_url = await start_session(
             settings=settings,
             store=metadata,
