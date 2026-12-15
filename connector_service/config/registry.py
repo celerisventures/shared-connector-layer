@@ -20,6 +20,7 @@ CONNECTORS = {
     "salesforce": "crm",
     "gcalendar": "calendar",
     "gdrive": "files",
+    "jira": "issues",
 }
 
 
@@ -253,3 +254,27 @@ def _teams_chat():
 
 
 adapters.register("teams", real=_teams_chat)
+
+from connector_service.adapters.issues.fake_issues import FakeIssues  # noqa: E402
+
+adapters.register("jira", fake=FakeIssues)
+
+
+def _jira_oauth():
+    from connector_service.adapters.issues.jira_oauth import JiraOAuth
+    from connector_service.config.settings import load_settings
+
+    settings = load_settings()
+    return JiraOAuth(settings.jira_client_id, settings.jira_client_secret)
+
+
+oauth_adapters.register("jira", real=_jira_oauth)
+
+
+def _jira_issues():
+    from connector_service.adapters.issues.jira_issues import JiraIssues
+
+    return JiraIssues()
+
+
+adapters.register("jira", real=_jira_issues)

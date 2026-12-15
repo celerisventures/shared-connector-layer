@@ -43,6 +43,19 @@ async def create_fake_connection(
         await secrets.save(
             connection.id, OAuthCredential("fake-teams-token", account_id="fake-tenant")
         )
+    elif connector == "jira":
+        # Issue links are built from the label, which for Jira is the site's host.
+        connection = await store.create_connection(
+            scope, connector, "fake.atlassian.net", account_id="fake-site"
+        )
+        await secrets.save(
+            connection.id,
+            OAuthCredential(
+                "fake-jira-token",
+                instance_url="https://api.atlassian.com/ex/jira/fake-site",
+                account_id="fake-site",
+            ),
+        )
     else:
         connection = await store.create_connection(
             scope, connector, f"Fake {connector} (made-up data)"

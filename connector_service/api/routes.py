@@ -120,6 +120,11 @@ def v1_blueprint(
         reference = body.get("reference")
         if reference is not None and not (isinstance(reference, str) and 0 < len(reference) <= 128):
             raise ConnectorError("INVALID_INPUT", "reference must be a string of 1 to 128 characters")
+        site_url = body.get("siteUrl")
+        if site_url is not None and not (
+            isinstance(site_url, str) and site_url.startswith("https://") and len(site_url) <= 255
+        ):
+            raise ConnectorError("INVALID_INPUT", "siteUrl must be an https:// address")
         connect_url = await start_session(
             settings=settings,
             store=metadata,
@@ -128,6 +133,7 @@ def v1_blueprint(
             connector=body["connector"],
             return_url=body["returnUrl"],
             reference=reference,
+            site_url=site_url,
         )
         return ok({"connectUrl": connect_url})
 

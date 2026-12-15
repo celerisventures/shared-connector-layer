@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 
 from connector_service.core.chat import ChannelWatch
 from connector_service.core.connections import Connection, IdempotencyRecord, Scope
+from connector_service.core.issues import IssueWatch
 
 
 class MetadataStoreService(ABC):
@@ -93,3 +94,20 @@ class MetadataStoreService(ABC):
 
     @abstractmethod
     async def list_watches(self) -> list[ChannelWatch]: ...
+
+    @abstractmethod
+    async def get_issue_watch(self, connection_id: str) -> IssueWatch | None: ...
+
+    @abstractmethod
+    async def find_issue_watches(self, webhook_id: str, site_host: str) -> list[IssueWatch]:
+        """Webhook ids repeat across sites, so the site is needed too."""
+
+    @abstractmethod
+    async def save_issue_watch(self, watch: IssueWatch) -> None:
+        """One per connection."""
+
+    @abstractmethod
+    async def delete_issue_watch(self, connection_id: str) -> None: ...
+
+    @abstractmethod
+    async def list_issue_watches(self) -> list[IssueWatch]: ...

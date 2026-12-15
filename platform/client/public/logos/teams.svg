@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 5 42.5 35" role="img" aria-label="Microsoft Teams">
+  <circle cx="34.5" cy="9.5" r="4.5" fill="#5059C9"/>
+  <ellipse cx="40" cy="20" rx="6.5" ry="4.2" fill="#7B83EB"/>
+  <rect x="16" y="13" width="24" height="27" rx="4" fill="#5059C9"/>
+  <rect x="4" y="17" width="22" height="23" rx="3.5" fill="#7B83EB"/>
+  <path fill="#fff" d="M11.2 33.5V21.8h3.55c2.05 0 3.35 1.15 3.35 2.9 0 1.2-.65 2.15-1.7 2.55l2.2 4.05h-2.55l-1.8-3.45h-.85v3.45H11.2zm3.45-5.55c.8 0 1.25-.4 1.25-1.05s-.45-1.05-1.25-1.05h-1.25v2.1h1.25z"/>
+</svg>

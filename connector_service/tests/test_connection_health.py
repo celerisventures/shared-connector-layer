@@ -123,3 +123,23 @@ def test_health_sweep_queues_checks(world):
     check_jobs = [j for j in jobs if j["type"] == HEALTH_CHECK_JOB]
     assert len(check_jobs) == 1
     assert check_jobs[0]["payload"]["connection_id"] == first.id
+
+
+def test_a_revoked_jira_account_is_marked(world, monkeypatch):
+    _clock, store, secrets, oauth, _queue = world
+    connection = run(store.create_connection(OWNER, "jira", "acme.atlassian.net"))
+    run(secrets.save(connection.id, OAuthCredential(
+        "access", "refresh", instance_url="https://api.atlassian.com/ex/jira/cloud-1")))
+    asked = []
+
+    async def refused(method, path, **_):
+        asked.append((method, path))
+        raise ConnectorError("NEEDS_RECONNECT", "Reconnect Jira")
+
+    monkeypatch.setattr("connector_service.adapters.issues.jira_api.call_jira", refused)
+    run(check_connection(
+        store=store, secrets=secrets, oauth_adapters=oauth,
+        product_id=OWNER.product_id, connection_id=connection.id, use_fake=False,
+    ))
+    assert asked == [("GET", "myself")]
+    assert run(store.get_connection(OWNER, connection.id)).status == "needs_attention"
