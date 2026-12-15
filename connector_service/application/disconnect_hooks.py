@@ -18,7 +18,8 @@ def hook_for(connector: str) -> DisconnectHook | None:
     return _hooks.get(connector)
 
 
-async def run_disconnect_hook(connector: str, **kwargs: Any) -> None:
+async def run_disconnect_hook(connector: str, **kwargs: Any):
     hook = _hooks.get(connector)
-    if hook is not None:
-        await hook(**kwargs)
+    if hook is None:
+        return None
+    return await hook(**kwargs)

@@ -4,6 +4,8 @@ from abc import ABC, abstractmethod
 
 from connector_service.core.chat import ChannelWatch
 from connector_service.core.connections import Connection, IdempotencyRecord, Scope
+from connector_service.core.issues import IssueWatch
+from connector_service.core.messaging import MediaPointer
 
 
 class MetadataStoreService(ABC):
@@ -35,7 +37,9 @@ class MetadataStoreService(ABC):
         """Record that a proactive health check ran for this connection."""
 
     @abstractmethod
-    async def set_connection_status(self, connection_id: str, status: str, reason: str = "") -> None: ...
+    async def set_connection_status(
+        self, connection_id: str, status: str, reason: str = "", account_id: str | None = None,
+    ) -> None: ...
 
     @abstractmethod
     async def save_oauth_state(self, state: str, data: dict, ttl_seconds: int) -> None: ...
@@ -93,3 +97,28 @@ class MetadataStoreService(ABC):
 
     @abstractmethod
     async def list_watches(self) -> list[ChannelWatch]: ...
+
+    @abstractmethod
+    async def get_issue_watch(self, connection_id: str) -> IssueWatch | None: ...
+
+    @abstractmethod
+    async def find_issue_watches(self, webhook_id: str, site_host: str) -> list[IssueWatch]:
+        """Webhook ids repeat across sites, so the site is needed too."""
+
+    @abstractmethod
+    async def save_issue_watch(self, watch: IssueWatch) -> None:
+        """One per connection."""
+
+    @abstractmethod
+    async def delete_issue_watch(self, connection_id: str) -> None: ...
+
+    @abstractmethod
+    async def list_issue_watches(self) -> list[IssueWatch]: ...
+
+    @abstractmethod
+    async def save_media_pointer(self, pointer: MediaPointer) -> None:
+        """A homeserver pointer for one connection. Not the file bytes."""
+
+    @abstractmethod
+    async def get_media_pointer(self, pointer_id: str) -> MediaPointer | None:
+        """None when missing. An expired row is deleted and returned as None."""

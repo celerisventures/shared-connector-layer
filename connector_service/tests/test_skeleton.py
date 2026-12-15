@@ -40,9 +40,28 @@ PORTS = {
             "acquire_lock", "release_lock", "add_audit", "reserve_idempotency",
             "finish_idempotency", "get_cursor", "set_cursor",
             "get_watch", "find_watch_by_subscription", "save_watch", "delete_watch", "list_watches",
+            "get_issue_watch", "find_issue_watches", "save_issue_watch", "delete_issue_watch",
+            "list_issue_watches", "save_media_pointer", "get_media_pointer",
         },
     ),
+    "issue_service": (
+        "IssueService",
+        {
+            "list_projects", "get_project", "list_issue_types", "search_issues", "get_issue",
+            "create_issue", "update_issue", "list_transitions", "transition_issue", "add_comment",
+            "get_comment", "list_comments", "search_users", "me",
+        },
+    ),
+    "issue_watch_service": (
+        "IssueWatchService",
+        {"register_webhook", "refresh_webhook", "delete_webhook", "list_webhooks"},
+    ),
     "task_queue_service": ("TaskQueueService", {"enqueue", "claim", "complete", "fail"}),
+    "messaging_service": ("MessagingService", {"send_message", "get_media"}),
+    "bridge_login_service": (
+        "BridgeLoginService",
+        {"start_pairing", "wait_for_pairing", "login_status", "logout"},
+    ),
 }
 
 
@@ -112,6 +131,7 @@ def test_secrets_do_not_show_when_settings_are_printed():
     settings = load(
         APP_ENV="test", SLACK_CLIENT_SECRET="s3cret-slack", TOKEN_ENCRYPTION_KEY="s3cret-key",
         MONGODB_URI="mongodb+srv://u:s3cret-db@host/x",
+        MATRIX_BOT_ACCESS_TOKEN="s3cret-bot", MAUTRIX_PROVISIONING_SECRET="s3cret-provision",
     )
     assert "s3cret" not in repr(settings)
 
@@ -133,7 +153,7 @@ def test_registry_picks_real_or_fake_by_setting():
     assert registry.get("slack", use_fake=True) == "fake"
 
 
-@pytest.mark.parametrize("connector", ["jira", "darwinbox"])
+@pytest.mark.parametrize("connector", ["trello", "darwinbox"])
 def test_registry_refuses_unknown_or_unbuilt_connectors(connector):
     from connector_service.config.registry import AdapterRegistry
     from connector_service.core.errors import ConnectorError

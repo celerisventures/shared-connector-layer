@@ -20,6 +20,12 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+    networks:
+      default: {}
+      # The platform server reaches the api on this shared network as
+      # http://connector-api:5100, so its traffic never leaves the droplet.
+      connector-net:
+        aliases: [connector-api]
     logging: &logging
       driver: json-file
       options: { max-size: "10m", max-file: "5" }
@@ -34,3 +40,10 @@ services:
     stop_grace_period: 20s
     restart: unless-stopped
     logging: *logging
+
+networks:
+  # Created once on the droplet, outside any compose project:
+  #   docker network create connector-net
+  # Both this project and platform/docker-compose.prod.yml attach to it.
+  connector-net:
+    external: true

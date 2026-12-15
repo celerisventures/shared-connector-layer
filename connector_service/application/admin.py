@@ -16,6 +16,8 @@ CONNECTOR_NAMES = {
     "salesforce": "Salesforce",
     "gcalendar": "Google Calendar",
     "gdrive": "Google Drive",
+    "jira": "Jira",
+    "whatsapp": "WhatsApp",
 }
 
 
@@ -73,6 +75,7 @@ def integration_status(settings: Settings) -> dict:
 
     integrations = [
         {"id": "slack", "configured": both(settings.slack_client_id, settings.slack_client_secret)},
+        {"id": "jira", "configured": both(settings.jira_client_id, settings.jira_client_secret)},
         {"id": "google", "configured": both(settings.google_client_id, settings.google_client_secret)},
         {
             "id": "microsoft",
@@ -85,6 +88,12 @@ def integration_status(settings: Settings) -> dict:
         {
             "id": "salesforce",
             "configured": both(settings.salesforce_client_id, settings.salesforce_client_secret),
+        },
+        {
+            "id": "whatsapp",
+            "configured": bool(settings.matrix_homeserver_url.strip())
+            and bool(settings.matrix_bot_access_token.strip())
+            and bool(settings.mautrix_provisioning_secret.strip()),
         },
     ]
     return {"integrations": integrations}

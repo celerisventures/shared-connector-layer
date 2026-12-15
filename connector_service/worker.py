@@ -12,9 +12,14 @@ import time
 
 import httpx
 
+from connector_service.adapters.whatsapp.matrix_sync import sync_enabled, sync_forever
+from connector_service.application.bridge_login import finish_open_pairings
+
 from connector_service.application.crm_events import queue_polls
 from connector_service.application.events import DELIVER_JOB, MAX_ATTEMPTS, delivery_handler
 from connector_service.application.job_handlers import build_handlers
+from connector_service.application.jira_events import FETCH_JOB as JIRA_FETCH_JOB
+from connector_service.application.jira_events import build_jira_fetch_handler, issue_watch_sweep
 from connector_service.application.scheduler import run_once
 from connector_service.application.calendar_events import calendar_sweep
 from connector_service.application.connection_health import health_sweep
@@ -37,6 +42,7 @@ IDLE_SECONDS = 1
 CRM_POLL_SECONDS = 60
 POLL_LEASE_SECONDS = 120
 TEAMS_REFRESH_SECONDS = 600
+JIRA_REFRESH_SECONDS = 3600
 
 
 async def work_once(
@@ -57,6 +63,7 @@ def periodic(settings: Settings, store: MetadataStoreService, queue: TaskQueueSe
         (settings.connections_health_interval_seconds,
          lambda: health_sweep(store=store, queue=queue, batch=settings.connections_health_batch)),
         (TEAMS_REFRESH_SECONDS, lambda: watch_refresh_sweep(**found)),
+        (JIRA_REFRESH_SECONDS, lambda: issue_watch_sweep(**found)),
     ]
     if settings.crm_polling:
         rounds.append((CRM_POLL_SECONDS, lambda: queue_polls(**found)))
@@ -68,6 +75,18 @@ async def queue_due(rounds: list, due: list[float], now: float) -> None:
         if now >= due[index]:
             await queue_it()
             due[index] = now + every
+
+
+async def _pair_forever(store, settings: Settings) -> None:
+    from connector_service.config.registry import bridge_adapters
+
+    while True:
+        try:
+            bridge = bridge_adapters.get("whatsapp", use_fake=False)
+            await finish_open_pairings(store, bridge)
+        except Exception as error:
+            log.error("WhatsApp pairing check failed: %s", type(error).__name__)
+        await asyncio.sleep(2)
 
 
 async def run_forever(store, secrets, queue: TaskQueueService, settings: Settings) -> None:
@@ -85,8 +104,20 @@ async def run_forever(store, secrets, queue: TaskQueueService, settings: Setting
             queue=queue,
         )
     }
+    fetch[JIRA_FETCH_JOB] = build_jira_fetch_handler(
+        settings=settings,
+        store=store,
+        secrets=secrets,
+        adapters=adapters,
+        oauth_adapters=oauth_adapters,
+        queue=queue,
+    )
     rounds = periodic(settings, store, queue)
     due = [0.0] * len(rounds)
+    if not settings.use_fake_adapters and settings.mautrix_provisioning_url.strip():
+        asyncio.create_task(_pair_forever(store, settings))
+    if sync_enabled(settings):
+        asyncio.create_task(sync_forever(settings, store, queue))
     while True:
         try:
             await queue_due(rounds, due, time.monotonic())

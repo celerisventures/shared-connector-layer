@@ -22,11 +22,13 @@ from connector_service.adapters.metadata_store.memory_metadata_store import (
 )
 from connector_service.core.chat import ChannelWatch, Watcher
 from connector_service.core.connections import Connection, IdempotencyRecord, Scope
+from connector_service.core.issues import IssueWatch
+from connector_service.core.messaging import MediaPointer
 from connector_service.ports.metadata_store_service import MetadataStoreService
 
 COLLECTIONS = (
     "connections", "oauth_states", "secrets", "locks", "audit", "idempotency", "cursors",
-    "channel_watches",
+    "channel_watches", "issue_watches", "media_pointers",
 )
 
 
@@ -47,6 +49,7 @@ def _connection(doc: dict) -> Connection:
     return Connection(
         doc["_id"], scope, doc["connector"], doc["status"], doc["account_label"],
         _aware(doc["created_at"]), doc.get("reference"), doc.get("account_id"),
+        doc.get("status_reason") or "",
     )
 
 
@@ -63,7 +66,8 @@ class AtlasMetadataStore(MetadataStoreService):
         """Call once at startup."""
         self._db["connections"].create_index([("product_id", 1)])
         self._db["channel_watches"].create_index([("subscription_id", 1)])
-        for name in ("oauth_states", "locks", "idempotency"):
+        self._db["issue_watches"].create_index([("webhook_id", 1)])
+        for name in ("oauth_states", "locks", "idempotency", "media_pointers"):
             self._db[name].create_index("expires_at", expireAfterSeconds=0)
 
     async def create_connection(
@@ -123,13 +127,18 @@ class AtlasMetadataStore(MetadataStoreService):
             {"$set": {"last_health_check_at": self._now()}},
         )
 
-    async def set_connection_status(self, connection_id: str, status: str, reason: str = "") -> None:
+    async def set_connection_status(
+        self, connection_id: str, status: str, reason: str = "", account_id: str | None = None,
+    ) -> None:
         if status not in CONNECTION_STATUSES:
             raise ValueError(f"Unknown connection status: {status}")
+        fields = {"status": status, "status_reason": reason}
+        if account_id:
+            fields["account_id"] = account_id
         await asyncio.to_thread(
             self._db["connections"].update_one,
             {"_id": connection_id},
-            {"$set": {"status": status, "status_reason": reason}},
+            {"$set": fields},
         )
 
     async def save_oauth_state(self, state: str, data: dict, ttl_seconds: int) -> None:
@@ -302,3 +311,69 @@ class AtlasMetadataStore(MetadataStoreService):
             return list(self._db["channel_watches"].find())
 
         return [self._watch(doc) for doc in await asyncio.to_thread(find)]
+
+    def _issue_watch(self, doc: dict) -> IssueWatch:
+        return IssueWatch(
+            doc["_id"], doc["product_id"], doc["site_id"], doc["site_host"], doc["user_id"],
+            doc["webhook_id"], tuple(doc["projects"]), _aware(doc["expires_at"]),
+        )
+
+    async def get_issue_watch(self, connection_id: str) -> IssueWatch | None:
+        doc = await asyncio.to_thread(self._db["issue_watches"].find_one, {"_id": connection_id})
+        return self._issue_watch(doc) if doc else None
+
+    async def _find_issue_watches(self, query: dict) -> list[IssueWatch]:
+        def find() -> list[dict]:
+            return list(self._db["issue_watches"].find(query))
+
+        return [self._issue_watch(doc) for doc in await asyncio.to_thread(find)]
+
+    async def find_issue_watches(self, webhook_id: str, site_host: str) -> list[IssueWatch]:
+        return await self._find_issue_watches({"webhook_id": webhook_id, "site_host": site_host})
+
+    async def save_issue_watch(self, watch: IssueWatch) -> None:
+        doc = {
+            "_id": watch.connection_id,
+            "product_id": watch.product_id,
+            "site_id": watch.site_id,
+            "site_host": watch.site_host,
+            "user_id": watch.user_id,
+            "webhook_id": watch.webhook_id,
+            "projects": list(watch.projects),
+            "expires_at": watch.expires_at,
+        }
+        await asyncio.to_thread(
+            self._db["issue_watches"].replace_one, {"_id": doc["_id"]}, doc, upsert=True
+        )
+
+    async def delete_issue_watch(self, connection_id: str) -> None:
+        await asyncio.to_thread(self._db["issue_watches"].delete_one, {"_id": connection_id})
+
+    async def list_issue_watches(self) -> list[IssueWatch]:
+        return await self._find_issue_watches({})
+
+    async def save_media_pointer(self, pointer: MediaPointer) -> None:
+        doc = {
+            "_id": pointer.id,
+            "connection_id": pointer.connection_id,
+            "mxc": pointer.mxc,
+            "mime_type": pointer.mime_type,
+            "filename": pointer.filename,
+            "expires_at": pointer.expires_at,
+        }
+        await asyncio.to_thread(
+            self._db["media_pointers"].replace_one, {"_id": pointer.id}, doc, True
+        )
+
+    async def get_media_pointer(self, pointer_id: str) -> MediaPointer | None:
+        doc = await asyncio.to_thread(self._db["media_pointers"].find_one, {"_id": pointer_id})
+        if not doc:
+            return None
+        expires_at = _aware(doc["expires_at"])
+        if expires_at <= self._now():
+            await asyncio.to_thread(self._db["media_pointers"].delete_one, {"_id": pointer_id})
+            return None
+        return MediaPointer(
+            doc["_id"], doc["connection_id"], doc["mxc"], doc["mime_type"],
+            doc["filename"], expires_at,
+        )
