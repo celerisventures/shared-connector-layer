@@ -9,10 +9,9 @@ A push to `main` deploys **only the parts it touched** - see
 
 ## Connector service
 
-1. **connector-test**: `pytest connector_service/tests` on Python 3.13.
-2. **connector-build**: the root `Dockerfile` image is pushed to
+1. **connector-build**: the root `Dockerfile` image is pushed to
    `ghcr.io/celerisventures/shared-connector-layer:<commit sha>` and `:latest`.
-3. **connector-deploy**: CI connects to the droplet over SSH, copies `docker-compose.prod.yml`, pulls the image and
+2. **connector-deploy**: CI connects to the droplet over SSH, copies `docker-compose.prod.yml`, pulls the image and
    runs `docker compose up -d`. If `GET /health` doesn't respond within about 30 seconds, the job fails and prints the container logs.
 
 The same image runs as two containers:
@@ -26,14 +25,11 @@ MongoDB is Atlas. No database runs on the droplet.
 
 ## Platform
 
-1. **platform-test**: `platform/server` under `node --test` against a MongoDB
-   service container, and `platform/client` under `vitest`. Each half only runs
-   when that half changed.
-2. **platform-build**: `platform/server/Dockerfile` (context `platform/server`,
+1. **platform-build**: `platform/server/Dockerfile` (context `platform/server`,
    so the client never enters the image) pushed to
    `ghcr.io/celerisventures/shared-connector-layer-platform:<commit sha>` and `:latest`.
    Skipped for a client-only change.
-3. **platform-deploy**: builds the client and rsyncs `dist/` to the droplet,
+2. **platform-deploy**: builds the client and rsyncs `dist/` to the droplet,
    and/or copies `platform/docker-compose.prod.yml` and rolls the server
    container, each only if that half changed. Gated on `GET /healthz`.
 
