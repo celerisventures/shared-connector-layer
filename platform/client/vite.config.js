@@ -1,7 +1,12 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-export default defineConfig({
+// The production build is served under https://<connector host>/app/ (the
+// connector service keeps /v1 and /health on the same vhost), so assets and
+// router paths need that prefix. Dev stays at the root on port 5174.
+// Override with VITE_BASE_PATH if it ever moves.
+export default defineConfig(({ mode }) => ({
+  base: process.env.VITE_BASE_PATH || (mode === "production" ? "/app/" : "/"),
   plugins: [react()],
   server: {
     port: 5174,
@@ -21,5 +26,4 @@ export default defineConfig({
       VITE_SAMPLE_DATA: "true",
     },
   },
-});
-
+}));

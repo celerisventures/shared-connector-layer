@@ -1,21 +1,48 @@
 name: Deploy
 
-# Production only: every push to main is tested, built into an image, pushed
-# to GHCR and rolled out on the droplet with docker compose.
+# Production only. A push to main deploys ONLY the parts it touched:
+#
+#   connector_service/**           -> connector api + worker containers
+#   platform/server/**             -> platform server container
+#   platform/client/**             -> built client, rsynced for nginx
+#
+# Two gates do that. The `paths:` filter below decides whether the workflow
+# runs at all (a docs-only commit starts nothing), and the `changes` job then
+# decides which components run. A manual run deploys whatever `target` says.
 #
 # Repo secrets (same names as Flowgenix where shared):
 #   DO_HOST, DO_SSH_USER, DO_SSH_PORT, DO_SSH_KEY   SSH into the droplet
-#   DO_DEPLOY_PATH                                  folder holding connector.env, absolute, e.g. /home/ociaistudio/connector
-# Optional repo variable:
-#   HOST_PORT                                       public port on the droplet (default 5100)
+#   DO_DEPLOY_PATH         folder holding connector.env, absolute, e.g. /home/ociaistudio/connector
+#   PLATFORM_DEPLOY_PATH   folder holding platform.env, absolute, e.g. /home/ociaistudio/platform
+# Optional repo variables:
+#   HOST_PORT       public port of the connector api on the droplet (default 5100)
+#   PLATFORM_PORT   loopback port of the platform server (default 5300)
 
 on:
   push:
     branches: [main]
+    paths:
+      - "connector_service/**"
+      - "platform/server/**"
+      - "platform/client/**"
+      - "platform/scripts/**"
+      - "platform/docker-compose.prod.yml"
+      - "Dockerfile"
+      - "docker-compose.prod.yml"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch:
+    inputs:
+      target:
+        description: "What to deploy (a manual run ignores which files changed)"
+        type: choice
+        default: all
+        options:
+          - all
+          - connector
+          - platform
 
 concurrency:
-  group: connector-deploy-production
+  group: deploy-production
   cancel-in-progress: false
 
 permissions:
@@ -23,10 +50,84 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/celerisventures/shared-connector-layer
+  CONNECTOR_IMAGE: ghcr.io/celerisventures/shared-connector-layer
+  PLATFORM_IMAGE: ghcr.io/celerisventures/shared-connector-layer-platform
 
 jobs:
-  test:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      connector: ${{ steps.pick.outputs.connector }}
+      platform_server: ${{ steps.pick.outputs.platform_server }}
+      platform_client: ${{ steps.pick.outputs.platform_client }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect changed paths
+        id: filter
+        if: github.event_name == 'push'
+        uses: dorny/paths-filter@v3
+        with:
+          # The workflow file itself is in every filter: a change here can
+          # alter any component's deploy, so all of them are re-run.
+          filters: |
+            connector:
+              - 'connector_service/**'
+              - 'Dockerfile'
+              - '.dockerignore'
+              - 'docker-compose.prod.yml'
+              - '.github/workflows/deploy.yml'
+            platform_server:
+              - 'platform/server/**'
+              # The server test script also runs platform/scripts/service-env.test.mjs.
+              - 'platform/scripts/**'
+              - 'platform/docker-compose.prod.yml'
+              - '.github/workflows/deploy.yml'
+            platform_client:
+              - 'platform/client/**'
+              - '.github/workflows/deploy.yml'
+
+      - name: Pick components
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          TARGET: ${{ inputs.target || 'all' }}
+          F_CONNECTOR: ${{ steps.filter.outputs.connector }}
+          F_PLATFORM_SERVER: ${{ steps.filter.outputs.platform_server }}
+          F_PLATFORM_CLIENT: ${{ steps.filter.outputs.platform_client }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "push" ]; then
+            connector="${F_CONNECTOR:-false}"
+            platform_server="${F_PLATFORM_SERVER:-false}"
+            platform_client="${F_PLATFORM_CLIENT:-false}"
+          else
+            case "$TARGET" in
+              connector) connector=true;  platform_server=false; platform_client=false ;;
+              platform)  connector=false; platform_server=true;  platform_client=true  ;;
+              *)         connector=true;  platform_server=true;  platform_client=true  ;;
+            esac
+          fi
+          {
+            echo "connector=$connector"
+            echo "platform_server=$platform_server"
+            echo "platform_client=$platform_client"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Components this run"
+            echo ""
+            echo "| component | deploying |"
+            echo "|---|---|"
+            echo "| connector service (api + worker) | \`$connector\` |"
+            echo "| platform server | \`$platform_server\` |"
+            echo "| platform client | \`$platform_client\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------- connector
+
+  connector-test:
+    needs: changes
+    if: needs.changes.outputs.connector == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,8 +142,8 @@ jobs:
 
       - run: pytest connector_service/tests -q
 
-  build:
-    needs: test
+  connector-build:
+    needs: connector-test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,13 +161,13 @@ jobs:
           context: .
           push: true
           tags: |
-            ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+            ${{ env.CONNECTOR_IMAGE }}:${{ github.sha }}
+            ${{ env.CONNECTOR_IMAGE }}:latest
+          cache-from: type=gha,scope=connector
+          cache-to: type=gha,mode=max,scope=connector
 
-  deploy:
-    needs: build
+  connector-deploy:
+    needs: connector-build
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -114,6 +215,9 @@ jobs:
             echo "::error::$DEPLOY_PATH/connector.env is missing. Create it from connector_service/.env.example." >&2
             exit 1
           fi
+          # Shared with the platform compose project, which reaches the api as
+          # connector-api:5100. Declared external, so compose will not make it.
+          docker network inspect connector-net >/dev/null 2>&1 || docker network create connector-net
           export IMAGE_TAG HOST_PORT
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
@@ -133,6 +237,189 @@ jobs:
           done
           echo "Health check failed. Recent logs:" >&2
           docker compose -f docker-compose.prod.yml logs --tail=50 api worker >&2
+          exit 1
+          REMOTE
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
+
+  # ----------------------------------------------------------------- platform
+
+  platform-test:
+    needs: changes
+    if: needs.changes.outputs.platform_server == 'true' || needs.changes.outputs.platform_client == 'true'
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        # The server tests connect to mongodb://127.0.0.1:27017/connector_platform_test.
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            platform/server/package-lock.json
+            platform/client/package-lock.json
+
+      - name: Server tests
+        if: needs.changes.outputs.platform_server == 'true'
+        run: |
+          npm ci --prefix platform/server
+          npm test --prefix platform/server
+
+      - name: Client tests
+        if: needs.changes.outputs.platform_client == 'true'
+        run: |
+          npm ci --prefix platform/client
+          npm test --prefix platform/client
+
+  platform-build:
+    needs: [changes, platform-test]
+    if: needs.changes.outputs.platform_server == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          # platform/server only: the client and the test fixtures above it
+          # never enter the image.
+          context: platform/server
+          push: true
+          tags: |
+            ${{ env.PLATFORM_IMAGE }}:${{ github.sha }}
+            ${{ env.PLATFORM_IMAGE }}:latest
+          cache-from: type=gha,scope=platform
+          cache-to: type=gha,mode=max,scope=platform
+
+  platform-deploy:
+    needs: [changes, platform-test, platform-build]
+    # !cancelled() is what lets this run when platform-build was skipped
+    # (a client-only change). Without a status check function the job is
+    # skipped as soon as any job it needs is skipped, whatever the `if` says.
+    if: |
+      !cancelled() &&
+      needs.platform-test.result == 'success' &&
+      (needs.platform-build.result == 'success' || needs.platform-build.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets
+        env:
+          DO_HOST: ${{ secrets.DO_HOST }}
+          DO_SSH_USER: ${{ secrets.DO_SSH_USER }}
+          DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
+          PLATFORM_DEPLOY_PATH: ${{ secrets.PLATFORM_DEPLOY_PATH }}
+        run: |
+          : "${DO_HOST:?Missing secret DO_HOST}"
+          : "${DO_SSH_USER:?Missing secret DO_SSH_USER}"
+          : "${DO_SSH_KEY:?Missing secret DO_SSH_KEY}"
+          : "${PLATFORM_DEPLOY_PATH:?Missing secret PLATFORM_DEPLOY_PATH}"
+
+      - uses: actions/setup-node@v4
+        if: needs.changes.outputs.platform_client == 'true'
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: platform/client/package-lock.json
+
+      - name: Build client
+        if: needs.changes.outputs.platform_client == 'true'
+        # No API URL is baked in: the client calls /api/ on whatever host
+        # serves it. VITE_BASE_PATH has to match the nginx location, and
+        # VITE_SAMPLE_DATA must stay off or the UI shows canned data.
+        env:
+          VITE_BASE_PATH: /app/
+          VITE_SAMPLE_DATA: "false"
+        run: |
+          npm ci --prefix platform/client
+          npm run build --prefix platform/client
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.DO_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${{ secrets.DO_SSH_PORT || 22 }}" -H "${{ secrets.DO_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Ship the built client
+        if: needs.changes.outputs.platform_client == 'true'
+        # nginx serves this folder directly (root .../client, location /app/),
+        # so the directory has to be named "app". --delete removes the previous
+        # deploy's hashed bundles.
+        env:
+          SSH_PORT: ${{ secrets.DO_SSH_PORT || 22 }}
+          TARGET: ${{ secrets.DO_SSH_USER }}@${{ secrets.DO_HOST }}
+          DEPLOY_PATH: ${{ secrets.PLATFORM_DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$TARGET" \
+            "mkdir -p '$DEPLOY_PATH/client/app'"
+          rsync -az --delete \
+            -e "ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT" \
+            platform/client/dist/ "$TARGET:$DEPLOY_PATH/client/app/"
+
+      - name: Roll out the server container
+        if: needs.changes.outputs.platform_server == 'true'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          scp -i ~/.ssh/deploy_key -P "${{ secrets.DO_SSH_PORT || 22 }}" \
+            platform/docker-compose.prod.yml \
+            "${{ secrets.DO_SSH_USER }}@${{ secrets.DO_HOST }}:${{ secrets.PLATFORM_DEPLOY_PATH }}/docker-compose.prod.yml"
+
+          ssh -i ~/.ssh/deploy_key -p "${{ secrets.DO_SSH_PORT || 22 }}" \
+            "${{ secrets.DO_SSH_USER }}@${{ secrets.DO_HOST }}" \
+            "GHCR_TOKEN='$GHCR_TOKEN' GHCR_USER='${{ github.actor }}' IMAGE_TAG='${{ github.sha }}' \
+             PLATFORM_PORT='${{ vars.PLATFORM_PORT || 5300 }}' DEPLOY_PATH='${{ secrets.PLATFORM_DEPLOY_PATH }}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd "$DEPLOY_PATH"
+          if [ ! -f platform.env ]; then
+            echo "::error::$DEPLOY_PATH/platform.env is missing. Create it from platform/server/.env.example." >&2
+            exit 1
+          fi
+          docker network inspect connector-net >/dev/null 2>&1 || docker network create connector-net
+          export IMAGE_TAG PLATFORM_PORT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          docker compose -f docker-compose.prod.yml pull
+          docker compose -f docker-compose.prod.yml up -d --remove-orphans
+          printf 'IMAGE_TAG=%s\nPLATFORM_PORT=%s\n' "$IMAGE_TAG" "$PLATFORM_PORT" > .env
+
+          # 20 x 2s: the server connects to Atlas before it listens, so a cold
+          # start here is slower than the connector's.
+          echo "Waiting for health check..."
+          for i in $(seq 1 20); do
+            if curl -fsS "http://127.0.0.1:${PLATFORM_PORT}/healthz" >/dev/null 2>&1; then
+              echo "Healthy: $IMAGE_TAG"
+              docker image prune -f >/dev/null
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Health check failed. Recent logs:" >&2
+          docker compose -f docker-compose.prod.yml logs --tail=50 server >&2
           exit 1
           REMOTE
 

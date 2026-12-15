@@ -59,7 +59,7 @@ export function createConnectionsRouter(config, { callService }) {
         body: {
           connector,
           reference: req.user.id,
-          returnUrl: `${config.clientOrigin}/connected`,
+          returnUrl: `${config.clientBaseUrl ?? config.clientOrigin}/connected`,
         },
       });
       return sendOk(res, { connectUrl: data.connectUrl });

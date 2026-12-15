@@ -1,5 +1,8 @@
 import { ApiError } from "./errors.js";
 
+// "/login" at the root in dev, "/app/login" under the deployed base path.
+const LOGIN_PATH = `${(import.meta.env.BASE_URL || "/").replace(/\/$/, "")}/login`;
+
 async function request(
   path,
   { method = "GET", body, idempotencyKey, fetchImpl = fetch } = {},
@@ -21,13 +24,13 @@ async function request(
   // Session expired on an API call → send to login.
   // Do not hard-redirect for auth probes or when already on /login (avoids reload loops).
   if (res.status === 401 && typeof window !== "undefined") {
-    const onLogin = window.location.pathname === "/login";
+    const onLogin = window.location.pathname === LOGIN_PATH;
     const authProbe =
       path === "/api/auth/me" ||
       path === "/api/auth/login" ||
       path === "/api/auth/register";
     if (!onLogin && !authProbe) {
-      window.location.assign("/login");
+      window.location.assign(LOGIN_PATH);
     }
   }
 

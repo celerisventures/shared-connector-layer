@@ -6,8 +6,8 @@ const config = loadConfig();
 const app = createApp(config);
 
 await mongoose.connect(config.mongodbUri);
-const server = app.listen(config.port, "127.0.0.1", () => {
-  console.log(`CelerisBridge server on http://127.0.0.1:${config.port}`);
+const server = app.listen(config.port, config.bindHost, () => {
+  console.log(`CelerisBridge server on http://${config.bindHost}:${config.port}`);
 });
 
 async function shutdown() {

@@ -4,7 +4,9 @@
 
 End users connect Slack/Gmail/etc. inside **Memry** (or VoiceLink) by calling Connector Service `/v1` APIs — not on this UI. Bridge does **not** show Memry tenants.
 
-See also [docs/MEMRY_CONNECTOR_API.md](docs/MEMRY_CONNECTOR_API.md).
+See also [docs/MEMRY_CONNECTOR_API.md](docs/MEMRY_CONNECTOR_API.md), and
+[../DEPLOY.md](../DEPLOY.md) for how this ships to production (the server runs
+as a container, the client as static files under `/app/` on the connector host).
 
 ## Layout
 

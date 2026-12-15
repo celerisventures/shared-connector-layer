@@ -1,5 +1,6 @@
 import express from "express";
 import cookieParser from "cookie-parser";
+import mongoose from "mongoose";
 import { createAuthRouter } from "./auth/routes.js";
 import { requirePlatformHeader } from "./auth/session.js";
 import { createConnectorClient } from "./connector/client.js";
@@ -24,6 +25,16 @@ function jsonParser(req, res, next) {
 export function createApp(config, { connectorClient } = {}) {
   const app = express();
   app.disable("x-powered-by");
+
+  // Liveness for the container healthcheck and the deploy gate. Outside /api
+  // so it needs no X-Requested-With header and no session. Unhealthy while
+  // Mongo is not connected: without it every page is broken anyway.
+  app.get("/healthz", (_req, res) => {
+    const connected = mongoose.connection?.readyState === 1;
+    res
+      .status(connected ? 200 : 503)
+      .json({ ok: connected, db: connected ? "up" : "down" });
+  });
 
   const client =
     connectorClient ||
