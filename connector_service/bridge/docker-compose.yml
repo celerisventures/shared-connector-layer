@@ -12,6 +12,8 @@ services:
   synapse:
     image: matrixdotorg/synapse:latest
     profiles: ["whatsapp"]
+    restart: unless-stopped
+    networks: [bridge]
     ports:
       - "127.0.0.1:8008:8008"
     environment:
@@ -26,6 +28,8 @@ services:
   mautrix-whatsapp:
     image: dock.mau.dev/mautrix/whatsapp:latest
     profiles: ["whatsapp"]
+    restart: unless-stopped
+    networks: [bridge]
     depends_on:
       - synapse
     ports:
@@ -37,6 +41,13 @@ services:
       - bridge-data:/data
       - ./configure-bridge.sh:/configure-bridge.sh:ro
     entrypoint: ["/bin/bash", "/configure-bridge.sh"]
+
+networks:
+  # Created by docker-compose.prod.yml on deploy. For a local run, create it once:
+  #   docker network create connector-bridge
+  bridge:
+    name: connector-bridge
+    external: true
 
 volumes:
   synapse-data:

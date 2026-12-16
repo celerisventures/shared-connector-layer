@@ -26,6 +26,8 @@ services:
       # http://connector-api:5100, so its traffic never leaves the droplet.
       connector-net:
         aliases: [connector-api]
+      # The WhatsApp bridge stack (connector_service/bridge) is on this one.
+      bridge: {}
     logging: &logging
       driver: json-file
       options: { max-size: "10m", max-file: "5" }
@@ -38,6 +40,7 @@ services:
     # Claimed jobs have a lease, so even a hard kill only delays them.
     stop_signal: SIGINT
     stop_grace_period: 20s
+    networks: [default, bridge]
     restart: unless-stopped
     logging: *logging
 
@@ -47,3 +50,8 @@ networks:
   # Both this project and platform/docker-compose.prod.yml attach to it.
   connector-net:
     external: true
+  # Shared with the WhatsApp bridge stack (connector_service/bridge), which joins
+  # it as an external network. This is how api/worker reach http://synapse:8008
+  # and http://mautrix-whatsapp:29318 by name. Created by this file on deploy.
+  bridge:
+    name: connector-bridge
