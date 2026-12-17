@@ -12,6 +12,7 @@ import { createAdminRouter } from "./routes/admin.js";
 import { createApiKeysRouter } from "./routes/apiKeys.js";
 import { createActionsRouter } from "./routes/actions.js";
 import { createConnectionsRouter } from "./routes/connections.js";
+import { createFlowsRouter } from "./routes/flows.js";
 import { createToolsRouter } from "./routes/tools.js";
 import { ApiError, sendError } from "./respond.js";
 
@@ -81,6 +82,7 @@ export function createApp(config, { connectorClient } = {}) {
   app.use("/api/connections", createConnectionsRouter(config, client));
   app.use("/api/connections", createActionsRouter(client));
   app.use("/api/events", createEventsRouter());
+  app.use("/api", createFlowsRouter(config, client));
 
   app.use((req, _res, next) => {
     next(new ApiError("NOT_FOUND", "Not found", 404, false));
