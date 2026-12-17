@@ -1,6 +1,13 @@
 // Same four names as the server's TRIGGER_FIELDS (platform/server/src/workflows/validate.js).
 export const TRIGGER_FIELDS = ["from", "subject", "body", "messageId"];
 
+// What a skill hands back, as the connector service replies (checked against the fake
+// Gmail adapter: message_id, thread_id, sent_at). Unknown skills offer none.
+const ACTION_OUTPUTS = {
+  "email.send": ["message_id", "thread_id", "sent_at"],
+  "email.reply": ["message_id", "thread_id", "sent_at"],
+};
+
 const DEFAULT_NAMES = {
   trigger: "New email",
   condition: "Condition",
@@ -104,7 +111,9 @@ export function referenceOptions(flow, nodeId) {
     } else if (node.type === "condition") {
       out.push(`{{${node.id}.matched}}`);
     } else if (node.type === "action") {
-      out.push(`{{${node.id}.id}}`);
+      for (const field of ACTION_OUTPUTS[node.config?.skill] ?? []) {
+        out.push(`{{${node.id}.${field}}}`);
+      }
     }
   }
   return out;

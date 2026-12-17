@@ -86,6 +86,53 @@ describe("NodeForm", () => {
     expect(screen.getByLabelText(/^replyAll/i).required).toBe(false);
   });
 
+  it("choosing a connection keeps a skill and fields it supports", async () => {
+    const onChange = vi.fn();
+    render(
+      <Harness
+        initial={{
+          id: "action-1",
+          type: "action",
+          name: "Reply",
+          config: {
+            connectionId: "",
+            skill: "email.reply",
+            fields: { messageId: "{{trigger.messageId}}", text: "Prepared reply" },
+          },
+        }}
+        onChange={onChange}
+      />,
+    );
+    await userEvent.selectOptions(screen.getByLabelText(/^connection/i), "conn_1");
+    expect(onChange).toHaveBeenLastCalledWith({
+      connectionId: "conn_1",
+      skill: "email.reply",
+      fields: { messageId: "{{trigger.messageId}}", text: "Prepared reply" },
+    });
+    expect(screen.getByLabelText(/^text/i).value).toBe("Prepared reply");
+  });
+
+  it("choosing a connection drops a skill it does not support", async () => {
+    const onChange = vi.fn();
+    render(
+      <Harness
+        initial={{
+          id: "action-1",
+          type: "action",
+          name: "Send",
+          config: { connectionId: "", skill: "message.send", fields: { text: "x" } },
+        }}
+        onChange={onChange}
+      />,
+    );
+    await userEvent.selectOptions(screen.getByLabelText(/^connection/i), "conn_1");
+    expect(onChange).toHaveBeenLastCalledWith({
+      connectionId: "conn_1",
+      skill: "",
+      fields: {},
+    });
+  });
+
   it("choosing a reference appends it to the text field", async () => {
     render(
       <Harness

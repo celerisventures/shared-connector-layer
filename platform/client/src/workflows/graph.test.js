@@ -93,6 +93,20 @@ describe("graph helpers", () => {
     expect(refs.some((r) => r.includes("reply-price"))).toBe(false);
   });
 
+  it("referenceOptions offers an email action's real output fields", () => {
+    const refs = referenceOptions(flow(), "end-price");
+    expect(refs).toContain("{{reply-price.message_id}}");
+    expect(refs).toContain("{{reply-price.thread_id}}");
+    expect(refs).not.toContain("{{reply-price.id}}");
+  });
+
+  it("referenceOptions offers nothing for an action whose skill is not chosen", () => {
+    const f = flow();
+    f.nodes.find((n) => n.id === "reply-price").config.skill = "";
+    const refs = referenceOptions(f, "end-price");
+    expect(refs.some((r) => r.includes("reply-price"))).toBe(false);
+  });
+
   it("highlightRun marks visited ids and the failed id", () => {
     const steps = [
       { nodeId: "trigger", error: null },

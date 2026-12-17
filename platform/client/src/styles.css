@@ -685,11 +685,11 @@ textarea {
 }
 
 /* Workflows */
-.workflow-editor { display: flex; flex-direction: column; height: calc(100vh - 96px); min-height: 480px; }
+.workflow-editor { display: flex; flex-direction: column; }
 .workflow-editor__bar { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
 .workflow-editor__name { flex: 1; max-width: 360px; font-size: 1.05rem; font-weight: 600; }
 .workflow-editor__saved { color: #1a7f37; font-weight: 600; }
-.workflow-editor__body { flex: 1; display: grid; grid-template-columns: 160px 1fr 300px; gap: 12px; min-height: 0; }
+.workflow-editor__body { display: grid; grid-template-columns: 160px 1fr 300px; gap: 12px; height: 62vh; min-height: 440px; }
 .workflow-editor__palette { display: flex; flex-direction: column; gap: 8px; }
 .workflow-editor__canvas { border: 1px solid #d0d7de; border-radius: 8px; min-height: 0; background: #fafbfc; }
 .workflow-editor__panel { border: 1px solid #d0d7de; border-radius: 8px; padding: 12px; overflow: auto; }

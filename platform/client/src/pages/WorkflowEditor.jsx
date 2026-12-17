@@ -322,7 +322,9 @@ function EditorInner() {
             onConnect={onConnect}
             onNodeClick={(_e, node) => setSelectedId(node.id)}
             onPaneClick={() => setSelectedId(null)}
+            forceColorMode="light"
             fitView
+            fitViewOptions={{ padding: 0.12, maxZoom: 1 }}
           >
             <Background />
             <Controls />

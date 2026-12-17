@@ -21,11 +21,12 @@ function ReferencePicker({ name, references, value, onPick }) {
 }
 
 function Field({ id, name, type, required, options, hint, value, onChange }) {
+  // One child only: the app's label style lays children out in a column.
   const label = (
-    <>
+    <span>
       {name}
-      {required ? <span aria-hidden="true"> *</span> : null}
-    </>
+      {required ? " *" : ""}
+    </span>
   );
   let control;
   if (type === "select" || type === "boolean") {
@@ -87,9 +88,17 @@ function ActionFields({ node, actions, connections, references, onChange }) {
         <select
           id={`${node.id}-connection`}
           value={config.connectionId ?? ""}
-          onChange={(e) =>
-            onChange({ ...config, connectionId: e.target.value, skill: "", fields: {} })
-          }
+          onChange={(e) => {
+            // Keep a prepared skill and its fields when the new connection supports them.
+            const next = connections.find((c) => c.id === e.target.value);
+            const keep = Boolean(next && actions?.[next.connector]?.[config.skill]);
+            onChange({
+              ...config,
+              connectionId: e.target.value,
+              skill: keep ? config.skill : "",
+              fields: keep ? values : {},
+            });
+          }}
         >
           <option value="">(choose a connection)</option>
           {connections.map((c) => (

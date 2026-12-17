@@ -88,6 +88,35 @@ npm run dev
 
 MongoDB on `127.0.0.1:27017`.
 
+## Workflows demo (Gmail)
+
+**Workflows** in the sidebar is a drag-and-drop builder. A flow is a **Trigger (new email)**, **Condition** boxes
+that look for a keyword, **Action** boxes that call a connector skill (for example `email.reply`), and **End**
+boxes. **Run** sends a sample email through the flow and shows every step and the path taken. "New from
+template" gives a ready flow: reply about pricing, reply to a complaint, or do nothing.
+
+Design: [../docs/superpowers/specs/2026-12-17-workflow-builder-demo-design.md](../docs/superpowers/specs/2026-12-17-workflow-builder-demo-design.md).
+Code: `server/src/workflows/` (references, validation, node types, engine), `server/src/routes/flows.js`,
+`client/src/pages/WorkflowEditor.jsx`, `client/src/workflows/`.
+
+**Run it with made-up data.** Fake mode is refused in production, so this runs on your machine:
+
+1. Connector Service with `USE_FAKE_ADAPTERS=true`, `APP_ENV=development` and a `PRODUCTS` entry for `platform`
+   (steps 1 and 2 under Setup), then `python -m connector_service.app` from the repository root.
+2. Platform server and client as under Run, with `VITE_SAMPLE_DATA=false`.
+3. Sign in at http://localhost:5174, then **Connected Apps** and connect Gmail (it is fake).
+4. **Workflows**, **New from template**, pick that Gmail connection in both reply boxes, **Save**, **Run**.
+   The sample email's message id defaults to `FAKE-M3`; fake mode only knows `FAKE-M1` to `FAKE-M3`.
+
+**Safety.** A Run that would send through a real (non-fake) connection is refused with `CONFIRMATION_REQUIRED`
+until the person confirms. A flow with an empty keyword, a cycle, a second trigger, or a reference to a node
+that does not exist (or runs later) is refused on save.
+
+**Not in this demo.** AI and Agent boxes, queue and workers, approvals, sub-flows, HTTP and Code boxes, versions
+and publishing, an API for other products, and the live "new email arrives" trigger (the platform already
+stores incoming connector events per user, which is where that trigger would start). Gmail has so far been tried
+here only in fake mode, not against a real mailbox.
+
 ## Tests
 
 ```powershell
