@@ -683,3 +683,33 @@ textarea {
     padding: 1rem;
   }
 }
+
+/* Workflows */
+.workflow-editor { display: flex; flex-direction: column; height: calc(100vh - 96px); min-height: 480px; }
+.workflow-editor__bar { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.workflow-editor__name { flex: 1; max-width: 360px; font-size: 1.05rem; font-weight: 600; }
+.workflow-editor__saved { color: #1a7f37; font-weight: 600; }
+.workflow-editor__body { flex: 1; display: grid; grid-template-columns: 160px 1fr 300px; gap: 12px; min-height: 0; }
+.workflow-editor__palette { display: flex; flex-direction: column; gap: 8px; }
+.workflow-editor__canvas { border: 1px solid #d0d7de; border-radius: 8px; min-height: 0; background: #fafbfc; }
+.workflow-editor__panel { border: 1px solid #d0d7de; border-radius: 8px; padding: 12px; overflow: auto; }
+.workflow-editor__hint { color: #57606a; font-size: 0.85rem; }
+.flow-node { position: relative; min-width: 150px; padding: 8px 12px; border: 2px solid #8c959f; border-radius: 8px; background: #fff; font-size: 0.85rem; }
+.flow-node--trigger { border-color: #1f6feb; }
+.flow-node--condition { border-color: #8250df; }
+.flow-node--action { border-color: #1a7f37; }
+.flow-node--end { border-color: #6e7781; background: #f6f8fa; }
+.flow-node.is-selected { box-shadow: 0 0 0 3px rgba(31, 111, 235, 0.3); }
+.flow-node.is-visited { background: #dafbe1; }
+.flow-node.is-failed { background: #ffebe9; border-color: #cf222e; }
+.flow-node__type { font-size: 0.7rem; text-transform: uppercase; color: #57606a; }
+.flow-node__name { font-weight: 600; }
+.flow-node__branch { position: absolute; right: 14px; font-size: 0.65rem; color: #57606a; }
+.flow-node__branch--true { top: 14%; }
+.flow-node__branch--false { top: 58%; }
+.node-form__field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.node-form__group { margin-bottom: 4px; }
+.node-form__id { color: #57606a; font-size: 0.8rem; }
+.run-panel { border: 1px solid #d0d7de; border-radius: 8px; padding: 12px; margin-top: 12px; }
+.run-panel__step { border-top: 1px solid #eaeef2; padding: 6px 0; }
+.run-panel__step.is-failed { color: #cf222e; }

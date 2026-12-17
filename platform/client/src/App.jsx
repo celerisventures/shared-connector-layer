@@ -11,6 +11,7 @@ import Variables from "./pages/Variables.jsx";
 import ApiKeys from "./pages/ApiKeys.jsx";
 import Placeholder from "./pages/Placeholder.jsx";
 import Workflows from "./pages/Workflows.jsx";
+import WorkflowEditor from "./pages/WorkflowEditor.jsx";
 
 function sampleDataEnabled() {
   return import.meta.env.VITE_SAMPLE_DATA === "true";
@@ -45,7 +46,7 @@ function AppRoutes() {
         <Route path="/variables" element={<Variables />} />
         <Route path="/api-keys" element={<ApiKeys />} />
         <Route path="/workflows" element={<Workflows />} />
-        <Route path="/workflows/:id" element={<Placeholder title="Workflow" />} />
+        <Route path="/workflows/:id" element={<WorkflowEditor />} />
         <Route path="/connected" element={<Navigate to="/connected-apps" replace />} />
         <Route path="/activity" element={<Navigate to="/connected-apps" replace />} />
         {placeholderRoutes.map((item) => (
