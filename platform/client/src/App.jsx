@@ -10,6 +10,7 @@ import Credentials from "./pages/Credentials.jsx";
 import Variables from "./pages/Variables.jsx";
 import ApiKeys from "./pages/ApiKeys.jsx";
 import Placeholder from "./pages/Placeholder.jsx";
+import Workflows from "./pages/Workflows.jsx";
 
 function sampleDataEnabled() {
   return import.meta.env.VITE_SAMPLE_DATA === "true";
@@ -20,6 +21,7 @@ const REAL_PAGES = new Set([
   "credentials",
   "variables",
   "api-keys",
+  "workflows",
 ]);
 
 function AppRoutes() {
@@ -42,6 +44,8 @@ function AppRoutes() {
         <Route path="/credentials" element={<Credentials />} />
         <Route path="/variables" element={<Variables />} />
         <Route path="/api-keys" element={<ApiKeys />} />
+        <Route path="/workflows" element={<Workflows />} />
+        <Route path="/workflows/:id" element={<Placeholder title="Workflow" />} />
         <Route path="/connected" element={<Navigate to="/connected-apps" replace />} />
         <Route path="/activity" element={<Navigate to="/connected-apps" replace />} />
         {placeholderRoutes.map((item) => (

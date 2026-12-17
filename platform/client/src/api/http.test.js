@@ -96,3 +96,77 @@ describe("httpApi", () => {
   });
 });
 
+
+describe("httpApi workflows", () => {
+  function okFetch(data = {}) {
+    return vi.fn(async () => ({
+      status: 200,
+      json: async () => ({ ok: true, data }),
+    }));
+  }
+
+  it("listFlows GETs /api/flows", async () => {
+    const fetchImpl = okFetch({ flows: [] });
+    await createHttpApi(fetchImpl).listFlows();
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/flows",
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("createFlow POSTs the body with the platform header", async () => {
+    const fetchImpl = okFetch({ flow: { id: "f1" } });
+    await createHttpApi(fetchImpl).createFlow({ templateId: "email-triage-keywords" });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/flows",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ templateId: "email-triage-keywords" }),
+        headers: expect.objectContaining({ "X-Requested-With": "platform" }),
+      }),
+    );
+  });
+
+  it("updateFlow PUTs and deleteFlow DELETEs by id", async () => {
+    const fetchImpl = okFetch({});
+    const api = createHttpApi(fetchImpl);
+    await api.updateFlow("f 1", { name: "x", nodes: [], edges: [] });
+    await api.deleteFlow("f 1");
+    expect(fetchImpl).toHaveBeenNthCalledWith(
+      1,
+      "/api/flows/f%201",
+      expect.objectContaining({ method: "PUT" }),
+    );
+    expect(fetchImpl).toHaveBeenNthCalledWith(
+      2,
+      "/api/flows/f%201",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+  });
+
+  it("runFlow POSTs the trigger data and the confirmation flag", async () => {
+    const fetchImpl = okFetch({ run: {}, steps: [] });
+    const triggerData = { from: "a", subject: "b", body: "c", messageId: "d" };
+    await createHttpApi(fetchImpl).runFlow("f1", { triggerData, confirmRealSend: true });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/flows/f1/runs",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ triggerData, confirmRealSend: true }),
+      }),
+    );
+  });
+
+  it("getRun, nodeTypes and flowTemplates use their routes", async () => {
+    const fetchImpl = okFetch({});
+    const api = createHttpApi(fetchImpl);
+    await api.getRun("r1");
+    await api.nodeTypes();
+    await api.flowTemplates();
+    expect(fetchImpl.mock.calls.map((c) => c[0])).toEqual([
+      "/api/runs/r1",
+      "/api/node-types",
+      "/api/flow-templates",
+    ]);
+  });
+});

@@ -146,6 +146,47 @@ export function createHttpApi(fetchImpl = fetch) {
         fetchImpl,
       });
     },
+    nodeTypes() {
+      return request("/api/node-types", { fetchImpl });
+    },
+    flowTemplates() {
+      return request("/api/flow-templates", { fetchImpl });
+    },
+    listFlows() {
+      return request("/api/flows", { fetchImpl });
+    },
+    getFlow(id) {
+      return request(`/api/flows/${encodeURIComponent(id)}`, { fetchImpl });
+    },
+    createFlow(body) {
+      return request("/api/flows", { method: "POST", body, fetchImpl });
+    },
+    updateFlow(id, body) {
+      return request(`/api/flows/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body,
+        fetchImpl,
+      });
+    },
+    deleteFlow(id) {
+      return request(`/api/flows/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        fetchImpl,
+      });
+    },
+    runFlow(id, { triggerData, confirmRealSend } = {}) {
+      return request(`/api/flows/${encodeURIComponent(id)}/runs`, {
+        method: "POST",
+        body: {
+          triggerData,
+          ...(confirmRealSend ? { confirmRealSend: true } : {}),
+        },
+        fetchImpl,
+      });
+    },
+    getRun(id) {
+      return request(`/api/runs/${encodeURIComponent(id)}`, { fetchImpl });
+    },
   };
 }
 

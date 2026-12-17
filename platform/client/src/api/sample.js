@@ -195,6 +195,97 @@ let connectionSeq = 0;
 let events = [];
 let apiKeys = [];
 let apiKeySeq = 0;
+let flows = [];
+let flowSeq = 0;
+let runs = {};
+let runSeq = 0;
+const realConnectionIds = new Set();
+
+/** Test hook: make runs through this sample connection need confirmation. */
+export function markSampleConnectionReal(id) {
+  realConnectionIds.add(id);
+}
+
+const SAMPLE_NODE_TYPES = [
+  {
+    type: "trigger",
+    label: "Trigger: new email",
+    configSchema: {
+      fields: [{ name: "source", type: "select", options: ["email"], required: true }],
+    },
+  },
+  {
+    type: "condition",
+    label: "Condition (keyword)",
+    configSchema: {
+      fields: [
+        { name: "field", type: "text", required: true },
+        {
+          name: "operator",
+          type: "select",
+          options: ["contains", "not contains", "equals"],
+          required: true,
+        },
+        { name: "value", type: "text", required: true },
+      ],
+    },
+  },
+  {
+    type: "action",
+    label: "Action",
+    configSchema: {
+      fields: [
+        { name: "connectionId", type: "text", required: true },
+        { name: "skill", type: "text", required: true },
+        { name: "fields", type: "fields" },
+      ],
+    },
+  },
+  {
+    type: "end",
+    label: "End",
+    configSchema: { fields: [{ name: "result", type: "longtext" }] },
+  },
+];
+
+/** A small copy of the server's template, enough for UI tests. */
+function sampleTemplateFlow() {
+  return {
+    nodes: [
+      { id: "trigger", type: "trigger", name: "New email", config: { source: "email" }, position: { x: 0, y: 100 } },
+      {
+        id: "cond-price",
+        type: "condition",
+        name: "Asks about price?",
+        config: { field: "{{trigger.subject}} {{trigger.body}}", operator: "contains", value: "price" },
+        position: { x: 260, y: 100 },
+      },
+      {
+        id: "reply-price",
+        type: "action",
+        name: "Reply: pricing",
+        config: {
+          connectionId: "",
+          skill: "email.reply",
+          fields: { messageId: "{{trigger.messageId}}", text: "Thanks for asking about pricing." },
+        },
+        position: { x: 560, y: 0 },
+      },
+      { id: "end-price", type: "end", name: "Done: pricing", config: { result: "Pricing reply sent" }, position: { x: 860, y: 0 } },
+      { id: "end-other", type: "end", name: "Done: other", config: { result: "No rule matched" }, position: { x: 560, y: 200 } },
+    ],
+    edges: [
+      { from: "trigger", to: "cond-price" },
+      { from: "cond-price", branch: "true", to: "reply-price" },
+      { from: "cond-price", branch: "false", to: "end-other" },
+      { from: "reply-price", to: "end-price" },
+    ],
+  };
+}
+
+function flowNotFound() {
+  return new ApiError("NOT_FOUND", "Not found", { retryable: false, status: 404 });
+}
 
 export function resetSampleState() {
   currentUser = null;
@@ -203,6 +294,11 @@ export function resetSampleState() {
   events = [];
   apiKeys = [];
   apiKeySeq = 0;
+  flows = [];
+  flowSeq = 0;
+  runs = {};
+  runSeq = 0;
+  realConnectionIds.clear();
 }
 
 function requireUser() {
@@ -577,6 +673,115 @@ export const sampleApi = {
     const nextBefore =
       page.length === capped ? page[page.length - 1].createdAt : null;
     return { events: page, nextBefore };
+  },
+
+  async nodeTypes() {
+    requireUser();
+    return { nodeTypes: SAMPLE_NODE_TYPES, actions: ALLOWED_ACTIONS };
+  },
+
+  async flowTemplates() {
+    requireUser();
+    return { templates: [{ id: "email-triage-keywords", name: "Email triage (keywords)" }] };
+  },
+
+  async listFlows() {
+    requireUser();
+    return {
+      flows: flows.map((f) => ({ id: f.id, name: f.name, updatedAt: f.updatedAt })),
+    };
+  },
+
+  async getFlow(id) {
+    requireUser();
+    const flow = flows.find((f) => f.id === id);
+    if (!flow) throw flowNotFound();
+    return { flow: structuredClone(flow) };
+  },
+
+  async createFlow(body) {
+    requireUser();
+    flowSeq += 1;
+    const base = body?.templateId
+      ? { name: "Email triage (keywords)", ...sampleTemplateFlow() }
+      : { name: body?.name || "Untitled workflow", nodes: body?.nodes || [], edges: body?.edges || [] };
+    const now = new Date().toISOString();
+    const flow = { id: `flow_${flowSeq}`, ...structuredClone(base), createdAt: now, updatedAt: now };
+    flows.push(flow);
+    return { flow: structuredClone(flow) };
+  },
+
+  async updateFlow(id, body) {
+    requireUser();
+    const flow = flows.find((f) => f.id === id);
+    if (!flow) throw flowNotFound();
+    flow.name = body?.name || flow.name;
+    flow.nodes = structuredClone(body?.nodes ?? flow.nodes);
+    flow.edges = structuredClone(body?.edges ?? flow.edges);
+    flow.updatedAt = new Date().toISOString();
+    return { flow: structuredClone(flow) };
+  },
+
+  async deleteFlow(id) {
+    requireUser();
+    const index = flows.findIndex((f) => f.id === id);
+    if (index < 0) throw flowNotFound();
+    flows.splice(index, 1);
+    return { deleted: true };
+  },
+
+  /** Canned run: follows the first "true" path. Not a copy of the server engine. */
+  async runFlow(id, { triggerData, confirmRealSend } = {}) {
+    requireUser();
+    const flow = flows.find((f) => f.id === id);
+    if (!flow) throw flowNotFound();
+    const real = flow.nodes.some(
+      (n) => n.type === "action" && realConnectionIds.has(n.config?.connectionId),
+    );
+    if (real && confirmRealSend !== true) {
+      throw new ApiError(
+        "CONFIRMATION_REQUIRED",
+        "This flow would send through a real account. Confirm to continue.",
+        { retryable: false, status: 409 },
+      );
+    }
+    runSeq += 1;
+    const steps = [];
+    let node = flow.nodes.find((n) => n.id === "trigger");
+    while (node && steps.length < 50) {
+      steps.push({
+        seq: steps.length + 1,
+        nodeId: node.id,
+        type: node.type,
+        input: node.config,
+        output: node.type === "trigger" ? triggerData : { sample: true },
+        branch: node.type === "condition" ? "true" : null,
+        error: null,
+        durationMs: 1,
+      });
+      const branch = node.type === "condition" ? "true" : undefined;
+      const edge = flow.edges.find((e) => e.from === node.id && e.branch === branch);
+      node = edge ? flow.nodes.find((n) => n.id === edge.to) : null;
+    }
+    const now = new Date().toISOString();
+    const run = {
+      id: `run_${runSeq}`,
+      flowId: id,
+      status: "done",
+      triggerData,
+      result: "sample",
+      error: null,
+      startedAt: now,
+      finishedAt: now,
+    };
+    runs[run.id] = { run, steps };
+    return structuredClone({ run, steps });
+  },
+
+  async getRun(id) {
+    requireUser();
+    if (!runs[id]) throw flowNotFound();
+    return structuredClone(runs[id]);
   },
 
   async adminUsage() {

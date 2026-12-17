@@ -8,6 +8,7 @@ export const SIDEBAR_ITEMS = [
     path: "/connected-apps",
     group: "main",
   },
+  { id: "workflows", label: "Workflows", path: "/workflows", group: "main" },
   { id: "executions", label: "Executions", path: "/executions", group: "main" },
   { id: "assistants", label: "Assistants", path: "/assistants", group: "main" },
   { id: "tools", label: "Tools", path: "/tools", group: "main" },

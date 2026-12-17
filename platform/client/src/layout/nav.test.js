@@ -15,4 +15,14 @@ describe("sidebar nav", () => {
     expect(activeNavId("/connected-apps/slack")).toBe("connected-apps");
     expect(activeNavId("/credentials")).toBe("credentials");
   });
+
+  it("places Workflows directly after Connected Apps", () => {
+    const main = SIDEBAR_ITEMS.filter((i) => i.group === "main").map((i) => i.id);
+    expect(main.indexOf("workflows")).toBe(main.indexOf("connected-apps") + 1);
+  });
+
+  it("highlights Workflows for editor routes", () => {
+    expect(activeNavId("/workflows")).toBe("workflows");
+    expect(activeNavId("/workflows/abc")).toBe("workflows");
+  });
 });
