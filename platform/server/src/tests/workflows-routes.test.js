@@ -45,6 +45,7 @@ describe("workflows API", () => {
   let stub;
   let store;
   let connectorAuth;
+  let connectionsDown;
 
   before(async () => {
     assertTestDatabase(TEST_URI);
@@ -65,6 +66,7 @@ describe("workflows API", () => {
       stub = null;
     }
     connectorAuth = "fake";
+    connectionsDown = false;
     store = { connections: [] };
   });
 
@@ -76,9 +78,16 @@ describe("workflows API", () => {
   async function boot() {
     stub = await startStubService({
       handlers: {
-        "GET /v1/connections": () => ({
-          payload: { ok: true, data: { connections: store.connections } },
-        }),
+        "GET /v1/connections": () =>
+          connectionsDown
+            ? {
+                status: 503,
+                payload: {
+                  ok: false,
+                  error: { code: "CONNECTOR_ERROR", message: "down", retryable: true },
+                },
+              }
+            : { payload: { ok: true, data: { connections: store.connections } } },
         "GET /v1/connectors": () => ({
           payload: {
             ok: true,
@@ -397,5 +406,33 @@ describe("workflows API", () => {
     assert.ok(fields.includes("messageId") && fields.includes("text"));
     const templates = await alice.agent.get("/api/flow-templates");
     assert.equal(templates.body.data.templates[0].id, TEMPLATE.id);
+  });
+
+  it("a skill or connection written as a reference cannot dodge the confirmation", async () => {
+    const { alice } = await boot();
+    connectorAuth = "oauth";
+    const flow = withConnection(TEMPLATE.flow, "conn_gmail");
+    flow.nodes.find((n) => n.id === "reply-price").config.skill = "{{trigger.subject}}";
+    const res = await platform(alice.agent.post("/api/flows")).send({
+      name: "x",
+      nodes: flow.nodes,
+      edges: flow.edges,
+    });
+    assert.equal(res.status, 400);
+    assert.match(res.body.error.message, /skill must be chosen, not a reference/);
+    assert.equal(actionRequests().length, 0);
+  });
+
+  it("if the connections cannot be checked, nothing is sent", async () => {
+    const { alice } = await boot();
+    connectorAuth = "oauth";
+    const flow = await createFlow(alice.agent);
+    connectionsDown = true;
+    const res = await platform(alice.agent.post(`/api/flows/${flow.id}/runs`)).send({
+      triggerData: EMAIL,
+    });
+    assert.notEqual(res.status, 200);
+    assert.equal(actionRequests().length, 0);
+    assert.equal(await Run.countDocuments({}), 0);
   });
 });

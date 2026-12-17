@@ -132,8 +132,10 @@ async function wouldSendForReal(userId, flow, callService) {
       if (getAllowedAction(owned.connector, node.config.skill)?.writes) {
         connectors.add(owned.connector);
       }
-    } catch {
-      // Not usable: the step itself will fail with the proper error.
+    } catch (err) {
+      // A connection that is not there or not ours fails its own step later.
+      // Anything else (the service is down) means we cannot tell, so we do not run.
+      if (err?.code !== "NOT_FOUND" && err?.code !== "INVALID_INPUT") throw err;
     }
   }
   if (connectors.size === 0) return false;

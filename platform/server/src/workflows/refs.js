@@ -19,6 +19,11 @@ export function findRefs(template) {
   return out;
 }
 
+/** The template with every valid `{{node.path}}` removed (what is left must not hold `{{` or `}}`). */
+export function stripRefs(template) {
+  return String(template).replace(new RegExp(REF_SOURCE, "g"), "");
+}
+
 function lookup(state, node, path) {
   if (!state || !Object.prototype.hasOwnProperty.call(state, node)) {
     throw new FlowError(

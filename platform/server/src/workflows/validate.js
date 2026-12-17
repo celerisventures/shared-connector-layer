@@ -1,9 +1,10 @@
-import { NODE_ID_RE, findRefs } from "./refs.js";
+import { NODE_ID_RE, findRefs, stripRefs } from "./refs.js";
 
 export const NODE_TYPE_NAMES = ["trigger", "condition", "action", "end"];
 export const TRIGGER_FIELDS = ["from", "subject", "body", "messageId"];
 export const CONDITION_OPERATORS = ["contains", "not contains", "equals"];
 const MAX_NODES = 50;
+const MAX_EDGES = 2 * MAX_NODES;
 
 function stringsIn(value, out = []) {
   if (typeof value === "string") out.push(value);
@@ -29,15 +30,23 @@ function hasCycle(ids, edges) {
   return ids.some(visit);
 }
 
-function ancestorsOf(id, edges) {
+function incomingMap(edges) {
+  const incoming = new Map();
+  for (const e of edges) {
+    if (!incoming.has(e.to)) incoming.set(e.to, []);
+    incoming.get(e.to).push(e.from);
+  }
+  return incoming;
+}
+
+function ancestorsOf(id, incoming) {
   const seen = new Set();
   const stack = [id];
   while (stack.length) {
-    const cur = stack.pop();
-    for (const e of edges) {
-      if (e.to === cur && !seen.has(e.from)) {
-        seen.add(e.from);
-        stack.push(e.from);
+    for (const from of incoming.get(stack.pop()) ?? []) {
+      if (!seen.has(from)) {
+        seen.add(from);
+        stack.push(from);
       }
     }
   }
@@ -50,8 +59,12 @@ export function validateFlow(flow, { forRun = false } = {}) {
   const nodes = Array.isArray(flow?.nodes) ? flow.nodes : [];
   const edges = Array.isArray(flow?.edges) ? flow.edges : [];
 
+  // Refuse an oversized flow before doing any work that grows with its size.
   if (nodes.length > MAX_NODES) {
-    problems.push(`A flow can have at most ${MAX_NODES} nodes`);
+    return [`A flow can have at most ${MAX_NODES} nodes`];
+  }
+  if (edges.length > MAX_EDGES) {
+    return [`A flow can have at most ${MAX_EDGES} edges`];
   }
 
   const ids = [];
@@ -106,6 +119,7 @@ export function validateFlow(flow, { forRun = false } = {}) {
 
   if (hasCycle(ids, edges)) problems.push("The flow contains a cycle");
 
+  const incoming = incomingMap(edges);
   for (const node of nodes) {
     const config = node?.config ?? {};
     if (node?.type === "condition") {
@@ -116,13 +130,26 @@ export function validateFlow(flow, { forRun = false } = {}) {
         problems.push(`Condition "${node.id}": the keyword cannot be empty`);
       }
     }
+    if (node?.type === "action") {
+      for (const key of ["connectionId", "skill"]) {
+        if (typeof config[key] === "string" && config[key].includes("{{")) {
+          const label = key === "connectionId" ? "connection" : "skill";
+          problems.push(`Action "${node.id}": the ${label} must be chosen, not a reference`);
+        }
+      }
+    }
     if (node?.type === "action" && forRun) {
       if (!config.connectionId) problems.push(`Action "${node.id}": choose a connection`);
       if (!config.skill) problems.push(`Action "${node.id}": choose a skill`);
     }
 
-    const upstream = ancestorsOf(node?.id, edges);
+    const upstream = ancestorsOf(node?.id, incoming);
     for (const text of stringsIn(config)) {
+      if (/\{\{|\}\}/.test(stripRefs(text))) {
+        problems.push(
+          `Node "${node.id}" has a malformed reference in "${text.slice(0, 60)}": write it as {{node.field}}`,
+        );
+      }
       for (const ref of findRefs(text)) {
         if (!nodeById.has(ref.node)) {
           problems.push(`Node "${node.id}" refers to unknown node "${ref.node}"`);

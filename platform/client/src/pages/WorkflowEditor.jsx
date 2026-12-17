@@ -87,6 +87,7 @@ function EditorInner() {
   const [runDialogOpen, setRunDialogOpen] = useState(false);
   const [pendingTrigger, setPendingTrigger] = useState(null);
   const [runResult, setRunResult] = useState(null);
+  const [running, setRunning] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -188,9 +189,11 @@ function EditorInner() {
   }
 
   async function doRun(triggerData, confirmRealSend = false) {
+    if (running) return; // a second click must never start a second send
     setRunDialogOpen(false);
     setPendingTrigger(null);
     setError(null);
+    setRunning(true);
     try {
       const data = await api.runFlow(id, { triggerData, confirmRealSend });
       setRunResult(data);
@@ -200,6 +203,8 @@ function EditorInner() {
       } else {
         setError(err);
       }
+    } finally {
+      setRunning(false);
     }
   }
 
@@ -270,10 +275,10 @@ function EditorInner() {
         <button
           type="button"
           className="btn"
-          disabled={saveState === "saving"}
+          disabled={saveState === "saving" || running}
           onClick={onRunClick}
         >
-          Run
+          {running ? "Running…" : "Run"}
         </button>
         {saveState === "saved" ? (
           <span className="workflow-editor__saved" role="status">

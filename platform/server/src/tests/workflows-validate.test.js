@@ -156,4 +156,52 @@ describe("validateFlow", () => {
     flow.edges = flow.edges.filter((e) => e.branch !== "false");
     assert.deepEqual(validateFlow(flow, { forRun: true }), []);
   });
+
+  it("a connection or skill cannot be a reference", () => {
+    const a = ok();
+    a.nodes[2].config.connectionId = "{{trigger.messageId}}";
+    assert.match(problems(a), /connection must be chosen, not a reference/);
+    const b = ok();
+    b.nodes[2].config.skill = "{{trigger.subject}}";
+    assert.match(problems(b), /skill must be chosen, not a reference/);
+  });
+
+  it("a malformed reference is refused instead of being sent as text", () => {
+    for (const text of [
+      "Hi {{trigger}}",
+      "Hi {{ trigger . from }}",
+      "Hi {{trigger.from}",
+      "Hi {trigger.from}}",
+      "{{reply-price.message-id}}",
+    ]) {
+      const flow = ok();
+      flow.nodes[2].config.fields.text = text;
+      assert.match(problems(flow), /malformed reference/, text);
+    }
+  });
+
+  it("single braces and valid references are fine", () => {
+    const flow = ok();
+    flow.nodes[2].config.fields.text = "Use {curly} braces, then {{trigger.from}}";
+    assert.deepEqual(validateFlow(flow), []);
+  });
+
+  it("an oversized flow is refused quickly, without the expensive checks", () => {
+    const flow = ok();
+    for (let i = 0; i < 1900; i++) {
+      flow.nodes.push({ id: `end-x${i}`, type: "end", config: { result: "" } });
+      flow.edges.push({ from: i === 0 ? "reply-price" : `end-x${i - 1}`, to: `end-x${i}` });
+    }
+    const started = performance.now();
+    const found = validateFlow(flow);
+    const elapsed = performance.now() - started;
+    assert.match(found.join(" | "), /at most 50 nodes/);
+    assert.ok(elapsed < 200, `took ${Math.round(elapsed)} ms`);
+  });
+
+  it("too many edges is refused", () => {
+    const flow = ok();
+    for (let i = 0; i < 101; i++) flow.edges.push({ from: "reply-price", to: "end-yes" });
+    assert.match(problems(flow), /at most 100 edges/);
+  });
 });

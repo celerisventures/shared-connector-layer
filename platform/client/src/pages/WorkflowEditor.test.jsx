@@ -161,4 +161,27 @@ describe("WorkflowEditor", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/NOT_FOUND/);
     expect(document.querySelectorAll(".flow-node.is-failed").length).toBe(1);
   });
+
+  it("Run is disabled while a run is in progress, so a double click cannot send twice", async () => {
+    await setReplyConnection("conn_gmail_1");
+    let finish;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const real = sampleApi.runFlow.bind(sampleApi);
+    const run = vi.spyOn(sampleApi, "runFlow").mockImplementationOnce(async (...args) => {
+      await pending;
+      return real(...args);
+    });
+    renderEditor();
+    await waitFor(() => screen.getByText("Asks about price?"));
+    await startRun();
+    const busy = await screen.findByRole("button", { name: /running/i });
+    expect(busy.disabled).toBe(true);
+    await userEvent.click(busy);
+    expect(run).toHaveBeenCalledTimes(1);
+    finish();
+    await waitFor(() => expect(screen.getByTestId("run-panel")).toBeTruthy());
+    expect(screen.getByRole("button", { name: /^run$/i }).disabled).toBe(false);
+  });
 });
