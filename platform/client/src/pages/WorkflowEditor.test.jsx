@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { renderWithAuth } from "../test/render.jsx";
 import { ApiError } from "../api/errors.js";
-import { resetSampleState, sampleApi } from "../api/sample.js";
+import { markSampleConnectionReal, resetSampleState, sampleApi } from "../api/sample.js";
 import WorkflowEditor from "./WorkflowEditor.jsx";
 
 vi.mock("../api/index.js", async () => {
@@ -76,5 +76,89 @@ describe("WorkflowEditor", () => {
     await waitFor(() => screen.getByText(/saved/i));
     const { flow } = await sampleApi.getFlow(flowId);
     expect(flow.nodes.some((n) => n.id === "end-1")).toBe(true);
+  });
+
+  async function setReplyConnection(connectionId) {
+    const { flow } = await sampleApi.getFlow(flowId);
+    const nodes = flow.nodes.map((n) =>
+      n.id === "reply-price" ? { ...n, config: { ...n.config, connectionId } } : n,
+    );
+    await sampleApi.updateFlow(flowId, { name: flow.name, nodes, edges: flow.edges });
+  }
+
+  async function startRun() {
+    await userEvent.click(screen.getByRole("button", { name: /^run$/i }));
+    await userEvent.click(await screen.findByRole("button", { name: /run now/i }));
+  }
+
+  it("Run saves, runs the sample email and shows the steps and path", async () => {
+    await setReplyConnection("conn_gmail_1");
+    const update = vi.spyOn(sampleApi, "updateFlow");
+    renderEditor();
+    await waitFor(() => screen.getByText("Asks about price?"));
+    await startRun();
+    await waitFor(() => expect(screen.getByTestId("run-panel")).toBeTruthy());
+    expect(update).toHaveBeenCalled();
+    const ids = screen.getAllByTestId("run-step").map((el) => el.getAttribute("data-node-id"));
+    expect(ids).toEqual(["trigger", "cond-price", "reply-price", "end-price"]);
+    const visited = document.querySelectorAll('.flow-node[data-visited="true"]');
+    expect(visited.length).toBe(4);
+  });
+
+  it("a real connection asks first; Cancel sends nothing, Confirm sends", async () => {
+    await setReplyConnection("conn_gmail_1");
+    markSampleConnectionReal("conn_gmail_1");
+    const run = vi.spyOn(sampleApi, "runFlow");
+    renderEditor();
+    await waitFor(() => screen.getByText("Asks about price?"));
+    await startRun();
+    const confirm = await screen.findByRole("dialog", { name: /send for real/i });
+    expect(confirm).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("run-panel")).toBeNull();
+
+    await startRun();
+    await screen.findByRole("dialog", { name: /send for real/i });
+    await userEvent.click(screen.getByRole("button", { name: /send for real/i }));
+    await waitFor(() => expect(screen.getByTestId("run-panel")).toBeTruthy());
+    expect(run).toHaveBeenLastCalledWith(
+      flowId,
+      expect.objectContaining({ confirmRealSend: true }),
+    );
+  });
+
+  it("a failed step shows its error code and marks the node", async () => {
+    await setReplyConnection("conn_gmail_1");
+    vi.spyOn(sampleApi, "runFlow").mockResolvedValueOnce({
+      run: {
+        id: "run_x",
+        status: "failed",
+        error: { code: "NOT_FOUND", message: "Connection not found" },
+      },
+      steps: [
+        { seq: 1, nodeId: "trigger", type: "trigger", input: {}, output: {}, branch: null, error: null, durationMs: 1 },
+        {
+          seq: 2,
+          nodeId: "reply-price",
+          type: "action",
+          input: {},
+          output: null,
+          branch: null,
+          error: { code: "NOT_FOUND", message: "Connection not found" },
+          durationMs: 2,
+        },
+      ],
+    });
+    renderEditor();
+    await waitFor(() => screen.getByText("Asks about price?"));
+    await startRun();
+    await waitFor(() => expect(screen.getByTestId("run-panel")).toBeTruthy());
+    const steps = screen.getAllByTestId("run-step");
+    const failed = steps.find((el) => el.getAttribute("data-node-id") === "reply-price");
+    expect(within(failed).getByText(/NOT_FOUND/)).toBeTruthy();
+    expect(within(steps[0]).queryByText(/NOT_FOUND/)).toBeNull();
+    expect(screen.getByRole("alert").textContent).toMatch(/NOT_FOUND/);
+    expect(document.querySelectorAll(".flow-node.is-failed").length).toBe(1);
   });
 });

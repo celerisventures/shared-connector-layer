@@ -12,10 +12,19 @@ import {
   useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { api } from "../api/index.js";
+import { api, ApiError } from "../api/index.js";
+import { ConfirmDialog } from "../components/ConfirmDialog.jsx";
 import { ErrorNotice } from "../components/ErrorNotice.jsx";
 import { NodeForm } from "../workflows/NodeForm.jsx";
-import { fromRf, newNode, referenceOptions, toRf } from "../workflows/graph.js";
+import { RunDialog } from "../workflows/RunDialog.jsx";
+import { RunPanel } from "../workflows/RunPanel.jsx";
+import {
+  fromRf,
+  highlightRun,
+  newNode,
+  referenceOptions,
+  toRf,
+} from "../workflows/graph.js";
 
 const TYPE_LABELS = {
   trigger: "Trigger",
@@ -75,6 +84,9 @@ function EditorInner() {
   const [meta, setMeta] = useState({ nodeTypes: [], actions: {}, connections: [] });
   const [saveState, setSaveState] = useState("idle"); // idle | saving | saved
   const [error, setError] = useState(null);
+  const [runDialogOpen, setRunDialogOpen] = useState(false);
+  const [pendingTrigger, setPendingTrigger] = useState(null);
+  const [runResult, setRunResult] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -162,11 +174,55 @@ function EditorInner() {
     try {
       await api.updateFlow(id, { name, nodes: flow.nodes, edges: flow.edges });
       setSaveState("saved");
+      return true;
     } catch (err) {
       setError(err);
       setSaveState("idle");
+      return false;
     }
   }
+
+  // Run what is on screen: save first, then ask for the sample email.
+  async function onRunClick() {
+    if (await onSave()) setRunDialogOpen(true);
+  }
+
+  async function doRun(triggerData, confirmRealSend = false) {
+    setRunDialogOpen(false);
+    setPendingTrigger(null);
+    setError(null);
+    try {
+      const data = await api.runFlow(id, { triggerData, confirmRealSend });
+      setRunResult(data);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "CONFIRMATION_REQUIRED") {
+        setPendingTrigger(triggerData);
+      } else {
+        setError(err);
+      }
+    }
+  }
+
+  const { visitedIds, failedId } = useMemo(
+    () => highlightRun(runResult?.steps),
+    [runResult],
+  );
+  const displayNodes = useMemo(
+    () =>
+      nodes.map((n) => ({
+        ...n,
+        data: {
+          ...n.data,
+          visited: visitedIds.has(n.id),
+          failed: failedId === n.id,
+        },
+      })),
+    [nodes, visitedIds, failedId],
+  );
+  const names = useMemo(
+    () => Object.fromEntries(flow.nodes.map((n) => [n.id, n.name])),
+    [flow],
+  );
 
   function onDrop(event) {
     event.preventDefault();
@@ -211,6 +267,14 @@ function EditorInner() {
         >
           Save
         </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={saveState === "saving"}
+          onClick={onRunClick}
+        >
+          Run
+        </button>
         {saveState === "saved" ? (
           <span className="workflow-editor__saved" role="status">
             Saved
@@ -244,7 +308,7 @@ function EditorInner() {
           onDrop={onDrop}
         >
           <ReactFlow
-            nodes={nodes}
+            nodes={displayNodes}
             edges={edges}
             nodeTypes={RF_NODE_TYPES}
             onNodesChange={(changes) => {
@@ -287,6 +351,28 @@ function EditorInner() {
           )}
         </aside>
       </div>
+      {runResult ? (
+        <RunPanel
+          run={runResult.run}
+          steps={runResult.steps}
+          names={names}
+          onSelectNode={setSelectedId}
+        />
+      ) : null}
+      <RunDialog
+        open={runDialogOpen}
+        onRun={(triggerData) => doRun(triggerData)}
+        onClose={() => setRunDialogOpen(false)}
+      />
+      <ConfirmDialog
+        open={pendingTrigger !== null}
+        title="Send for real?"
+        message="This will send a real email through your connected account."
+        confirmLabel="Send for real"
+        danger
+        onConfirm={() => doRun(pendingTrigger, true)}
+        onCancel={() => setPendingTrigger(null)}
+      />
     </div>
   );
 }
