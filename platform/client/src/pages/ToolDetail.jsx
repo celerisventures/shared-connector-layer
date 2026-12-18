@@ -16,6 +16,7 @@ export default function ToolDetail() {
   const [error, setError] = useState(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [revokedNote, setRevokedNote] = useState("");
+  const [connecting, setConnecting] = useState(false);
 
   async function load() {
     setStatus("loading");
@@ -53,6 +54,7 @@ export default function ToolDetail() {
 
   async function onConnect() {
     setError(null);
+    setConnecting(true);
     try {
       const data = await api.connect(connector);
       if (data.connection) {
@@ -62,6 +64,8 @@ export default function ToolDetail() {
       }
     } catch (err) {
       setError(err);
+    } finally {
+      setConnecting(false);
     }
   }
 
@@ -96,15 +100,17 @@ export default function ToolDetail() {
   const accountLabel =
     connections.find((c) => c.id === selectedId)?.accountLabel || "this account";
 
+  const hasActions = (tool?.actions || []).some((a) => a.enabled !== false);
+
   return (
     <div className="page">
       <header className="page__header">
         <nav className="page__crumb" aria-label="Breadcrumb">
-          <Link to="/connected-apps">
+          <Link to={`/connected-apps/${encodeURIComponent(connector)}`}>
             <span className="page__crumb-chevron" aria-hidden="true">
               ←
             </span>
-            Connected Apps
+            {tool?.name || meta.name}
           </Link>
         </nav>
         <h1>{tool?.name || meta.name}</h1>
@@ -120,7 +126,12 @@ export default function ToolDetail() {
       <section className="panel">
         <div className="panel__row">
           <h2>Accounts</h2>
-          <button type="button" className="btn btn--primary" onClick={onConnect}>
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={onConnect}
+            disabled={connecting}
+          >
             Connect
           </button>
         </div>
@@ -163,25 +174,23 @@ export default function ToolDetail() {
         onConfirm={onDisconnect}
       />
 
-      <section className="panel">
-        <h2>Actions</h2>
-        {!selectedId ? (
-          <div className="empty-state">Connect an account to run actions.</div>
-        ) : (
-          <ActionForm
-            connectionId={selectedId}
-            actions={tool?.actions || []}
-            runAction={(id, action, payload, key) =>
-              api.runAction(id, action, payload, key)
-            }
-            onReconnect={onConnect}
-          />
-        )}
-      </section>
-
-      <p>
-        <Link to="/activity">View activity</Link>
-      </p>
+      {hasActions ? (
+        <section className="panel">
+          <h2>Actions</h2>
+          {!selectedId ? (
+            <div className="empty-state">Connect an account to run actions.</div>
+          ) : (
+            <ActionForm
+              connectionId={selectedId}
+              actions={tool.actions}
+              runAction={(id, action, payload, key) =>
+                api.runAction(id, action, payload, key)
+              }
+              onReconnect={onConnect}
+            />
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

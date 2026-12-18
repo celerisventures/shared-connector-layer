@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "../api/index.js";
 import { toolMeta } from "../tools/meta.js";
 import ToolIcon from "../tools/ToolIcon.jsx";
+import { productName } from "../tools/productName.js";
 
 export default function ToolProducts() {
   const { connector } = useParams();
@@ -76,6 +77,12 @@ export default function ToolProducts() {
         <p className="page__subtitle">
           Products with connected accounts for this tool (no tenant detail)
         </p>
+        <Link
+          className="btn btn--primary"
+          to={`/connected-apps/${encodeURIComponent(connector)}/accounts`}
+        >
+          Manage your accounts
+        </Link>
       </header>
       {products.length === 0 ? (
         <div className="empty-state" data-testid="no-products">
@@ -89,7 +96,7 @@ export default function ToolProducts() {
             return (
               <li key={p.id} className="status-list__item" data-product={p.id}>
                 <div>
-                  <span className="status-list__name">{p.id}</span>
+                  <span className="status-list__name">{productName(p.id)}</span>
                   <div className="status-list__meta">
                     Product on Connector Service
                   </div>

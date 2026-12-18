@@ -72,6 +72,9 @@ function emailActions() {
 
 /** Allow list mirrored for sample tools and runAction checks. */
 export const ALLOWED_ACTIONS = {
+  // Connect only: no actions from Bridge yet.
+  teams: {},
+  jira: {},
   slack: {
     "channel.list": {
       writes: false,
@@ -187,6 +190,8 @@ const TOOL_META = {
   gcalendar: { name: "Google Calendar", kind: "calendar" },
   gdrive: { name: "Google Drive", kind: "files" },
   whatsapp: { name: "WhatsApp", kind: "messaging" },
+  teams: { name: "Microsoft Teams", kind: "chat" },
+  jira: { name: "Jira", kind: "issues" },
 };
 
 let currentUser = null;
@@ -786,10 +791,26 @@ export const sampleApi = {
 
   async adminUsage() {
     requireUser();
+    // Bridge's own row, from the accounts connected in this sample session.
+    const own = (id) => {
+      const mine = connections.filter(
+        (c) => c.connector === id && c.status !== "disconnected",
+      );
+      const attention = mine.filter((c) => c.status === "needs_attention").length;
+      return mine.length
+        ? [
+            {
+              id: "platform",
+              connectedCount: mine.length - attention,
+              needsAttentionCount: attention,
+            },
+          ]
+        : [];
+    };
     const connectors = Object.keys(TOOL_META).map((id) => ({
       id,
       name: TOOL_META[id].name,
-      products:
+      products: own(id).concat(
         id === "slack"
           ? [
               { id: "memry", connectedCount: 2, needsAttentionCount: 0 },
@@ -798,6 +819,7 @@ export const sampleApi = {
           : id === "gmail"
             ? [{ id: "memry", connectedCount: 0, needsAttentionCount: 2 }]
             : [],
+      ),
     }));
     return { connectors };
   },

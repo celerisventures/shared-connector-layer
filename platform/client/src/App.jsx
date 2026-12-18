@@ -6,6 +6,8 @@ import { SIDEBAR_ITEMS } from "./layout/nav.js";
 import Login from "./pages/Login.jsx";
 import ConnectedApps from "./pages/ConnectedApps.jsx";
 import ToolProducts from "./pages/ToolProducts.jsx";
+import ToolDetail from "./pages/ToolDetail.jsx";
+import Connected from "./pages/Connected.jsx";
 import Credentials from "./pages/Credentials.jsx";
 import Variables from "./pages/Variables.jsx";
 import ApiKeys from "./pages/ApiKeys.jsx";
@@ -42,12 +44,13 @@ function AppRoutes() {
         <Route index element={<Navigate to="/connected-apps" replace />} />
         <Route path="/connected-apps" element={<ConnectedApps />} />
         <Route path="/connected-apps/:connector" element={<ToolProducts />} />
+        <Route path="/connected-apps/:connector/accounts" element={<ToolDetail />} />
         <Route path="/credentials" element={<Credentials />} />
         <Route path="/variables" element={<Variables />} />
         <Route path="/api-keys" element={<ApiKeys />} />
         <Route path="/workflows" element={<Workflows />} />
         <Route path="/workflows/:id" element={<WorkflowEditor />} />
-        <Route path="/connected" element={<Navigate to="/connected-apps" replace />} />
+        <Route path="/connected" element={<Connected />} />
         <Route path="/activity" element={<Navigate to="/connected-apps" replace />} />
         {placeholderRoutes.map((item) => (
           <Route

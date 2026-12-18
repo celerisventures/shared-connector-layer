@@ -22,7 +22,9 @@ export default function Connected() {
           const match = connections.find((c) => c.id === connectionId);
           if (!cancelled) {
             if (match) {
-              navigate(`/connected-apps/${match.connector}`, { replace: true });
+              navigate(`/connected-apps/${match.connector}/accounts`, {
+                replace: true,
+              });
             } else {
               setMessage("Connected. Opening Connected Apps…");
               navigate("/connected-apps", { replace: true });

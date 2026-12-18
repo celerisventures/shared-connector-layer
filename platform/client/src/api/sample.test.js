@@ -4,6 +4,8 @@ import { sampleApi, resetSampleState } from "./sample.js";
 
 /** Expected allow-list: connector → action → { writes, fields: [{ name, type, required }] } */
 const ALLOWED = {
+  teams: {},
+  jira: {},
   slack: {
     "channel.list": {
       writes: false,
@@ -222,6 +224,8 @@ const TOOLS = [
   "gcalendar",
   "gdrive",
   "whatsapp",
+  "teams",
+  "jira",
 ];
 
 beforeEach(() => {
