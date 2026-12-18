@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/index.js";
 
 const GENERIC_ERROR = "Something went wrong connecting the account.";
+const SITE_REQUIRED =
+  "This Atlassian account has several Jira sites. Open Jira in Connected Apps, enter the site address and connect again.";
 
 export default function Connected() {
   const [params] = useSearchParams();
@@ -40,6 +42,11 @@ export default function Connected() {
 
       if (error === "access_denied") {
         if (!cancelled) setMessage("You did not approve access");
+        return;
+      }
+
+      if (error === "site_required") {
+        if (!cancelled) setMessage(SITE_REQUIRED);
         return;
       }
 

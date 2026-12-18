@@ -63,6 +63,25 @@ describe("httpApi", () => {
     );
   });
 
+  it("connect posts the extra sign-in inputs", async () => {
+    const fetchImpl = vi.fn(async () => ({
+      status: 200,
+      json: async () => ({ ok: true, data: {} }),
+    }));
+    await createHttpApi(fetchImpl).connect("jira", {
+      siteUrl: "https://a.atlassian.net",
+    });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/connections/session",
+      expect.objectContaining({
+        body: JSON.stringify({
+          connector: "jira",
+          siteUrl: "https://a.atlassian.net",
+        }),
+      }),
+    );
+  });
+
   it("401 on me does not hard-redirect (AuthProvider handles it)", async () => {
     const assign = vi.fn();
     vi.stubGlobal("window", { location: { assign, pathname: "/connected-apps" } });

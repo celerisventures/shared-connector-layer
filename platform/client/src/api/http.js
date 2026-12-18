@@ -87,10 +87,10 @@ export function createHttpApi(fetchImpl = fetch) {
     connections() {
       return request("/api/connections", { fetchImpl });
     },
-    connect(connector) {
+    connect(connector, extra) {
       return request("/api/connections/session", {
         method: "POST",
-        body: { connector },
+        body: { connector, ...extra },
         fetchImpl,
       });
     },

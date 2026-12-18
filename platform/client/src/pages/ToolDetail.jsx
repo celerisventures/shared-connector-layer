@@ -17,6 +17,10 @@ export default function ToolDetail() {
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [revokedNote, setRevokedNote] = useState("");
   const [connecting, setConnecting] = useState(false);
+  const [siteAddress, setSiteAddress] = useState("");
+  const [phone, setPhone] = useState("");
+  const [phoneError, setPhoneError] = useState("");
+  const [pairingCode, setPairingCode] = useState("");
 
   async function load() {
     setStatus("loading");
@@ -52,12 +56,31 @@ export default function ToolDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connector]);
 
+  // What a provider needs from the person before it can sign them in.
+  const asksSite = connector === "jira" && tool?.auth === "oauth";
+  const asksPhone = tool?.auth === "bridge";
+
   async function onConnect() {
     setError(null);
+    setPhoneError("");
+    const extra = {};
+    if (asksPhone) {
+      if (!phone.trim()) {
+        setPhoneError("Enter a phone number");
+        return;
+      }
+      extra.phone = phone.trim();
+    }
+    const site = siteAddress.trim().replace(/^https?:\/\//i, "");
+    if (asksSite && site) extra.siteUrl = `https://${site}`;
     setConnecting(true);
     try {
-      const data = await api.connect(connector);
-      if (data.connection) {
+      const data = await api.connect(connector, extra);
+      if (data.pairingCode) {
+        setPairingCode(data.pairingCode);
+        setSelectedId(data.connectionId);
+        await load();
+      } else if (data.connection) {
         await load();
       } else if (data.connectUrl) {
         window.location.href = data.connectUrl;
@@ -135,6 +158,43 @@ export default function ToolDetail() {
             Connect
           </button>
         </div>
+        {asksSite ? (
+          <label>
+            Jira site address (optional)
+            <input
+              value={siteAddress}
+              onChange={(e) => setSiteAddress(e.target.value)}
+              placeholder="yourteam.atlassian.net"
+            />
+          </label>
+        ) : null}
+        {asksPhone ? (
+          <label>
+            Phone number
+            <input
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="Country code and number"
+            />
+          </label>
+        ) : null}
+        {phoneError ? (
+          <p className="form-error" role="alert">
+            {phoneError}
+          </p>
+        ) : null}
+        {pairingCode ? (
+          <div role="status">
+            <p>
+              Pairing code: <strong>{pairingCode}</strong>
+            </p>
+            <p>Enter this code in WhatsApp under Linked devices.</p>
+            <button type="button" className="btn btn--ghost" onClick={load}>
+              Refresh
+            </button>
+          </div>
+        ) : null}
         {connections.length === 0 ? (
           <div className="empty-state">No accounts connected.</div>
         ) : (
@@ -147,7 +207,11 @@ export default function ToolDetail() {
               >
                 {connections.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.accountLabel || c.id} ({c.status})
+                    {c.accountLabel || c.id} (
+                    {connector === "whatsapp" && c.status === "needs_attention"
+                      ? "waiting or needs reconnect"
+                      : c.status}
+                    )
                   </option>
                 ))}
               </select>
