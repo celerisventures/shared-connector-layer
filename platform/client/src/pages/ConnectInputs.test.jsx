@@ -91,6 +91,25 @@ describe("extra connect inputs", () => {
     expect(list.mock.calls.length).toBe(calls + 1);
   });
 
+  it("drops the pairing code once the account is connected", async () => {
+    signsInWith("whatsapp", "bridge");
+    connectResolves({ connectionId: "wa_1", pairingCode: "ABCD-1234" });
+    const row = { id: "wa_1", connector: "whatsapp", accountLabel: "919800000000" };
+    const list = vi.spyOn(sampleApi, "connections").mockResolvedValue({
+      connections: [{ ...row, status: "needs_attention" }],
+    });
+    const user = userEvent.setup();
+    renderApp("/connected-apps/whatsapp/accounts");
+    await connectButton();
+    await user.type(screen.getByLabelText("Phone number"), "919800000000");
+    await user.click(await connectButton());
+    await screen.findByText("ABCD-1234");
+    list.mockResolvedValue({ connections: [{ ...row, status: "connected" }] });
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await connectButton();
+    expect(screen.queryByText("ABCD-1234")).toBeNull();
+  });
+
   it("fake whatsapp connects in one click", async () => {
     renderApp("/connected-apps/whatsapp/accounts");
     await connectButton();
@@ -101,7 +120,7 @@ describe("extra connect inputs", () => {
     renderApp("/connected?status=error&error=site_required");
     expect(
       await screen.findByText(
-        "This Atlassian account has several Jira sites. Open Jira in Connected Apps, enter the site address and connect again.",
+        "Jira needs to know which site to connect. Open Jira in Connected Apps, enter your site address (for example yourteam.atlassian.net), check it is right and connect again.",
       ),
     ).toBeTruthy();
   });

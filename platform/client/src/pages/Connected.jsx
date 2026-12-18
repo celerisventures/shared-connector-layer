@@ -4,7 +4,7 @@ import { api } from "../api/index.js";
 
 const GENERIC_ERROR = "Something went wrong connecting the account.";
 const SITE_REQUIRED =
-  "This Atlassian account has several Jira sites. Open Jira in Connected Apps, enter the site address and connect again.";
+  "Jira needs to know which site to connect. Open Jira in Connected Apps, enter your site address (for example yourteam.atlassian.net), check it is right and connect again.";
 
 export default function Connected() {
   const [params] = useSearchParams();

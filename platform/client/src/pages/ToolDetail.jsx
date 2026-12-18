@@ -20,7 +20,7 @@ export default function ToolDetail() {
   const [siteAddress, setSiteAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [phoneError, setPhoneError] = useState("");
-  const [pairingCode, setPairingCode] = useState("");
+  const [pairing, setPairing] = useState(null);
 
   async function load() {
     setStatus("loading");
@@ -77,7 +77,7 @@ export default function ToolDetail() {
     try {
       const data = await api.connect(connector, extra);
       if (data.pairingCode) {
-        setPairingCode(data.pairingCode);
+        setPairing({ id: data.connectionId, code: data.pairingCode });
         setSelectedId(data.connectionId);
         await load();
       } else if (data.connection) {
@@ -123,6 +123,10 @@ export default function ToolDetail() {
   const accountLabel =
     connections.find((c) => c.id === selectedId)?.accountLabel || "this account";
 
+  // The code is only useful while that account is still waiting for it.
+  const showPairing = connections.some(
+    (c) => c.id === pairing?.id && c.status === "needs_attention",
+  );
   const hasActions = (tool?.actions || []).some((a) => a.enabled !== false);
 
   return (
@@ -184,10 +188,10 @@ export default function ToolDetail() {
             {phoneError}
           </p>
         ) : null}
-        {pairingCode ? (
+        {showPairing ? (
           <div role="status">
             <p>
-              Pairing code: <strong>{pairingCode}</strong>
+              Pairing code: <strong>{pairing.code}</strong>
             </p>
             <p>Enter this code in WhatsApp under Linked devices.</p>
             <button type="button" className="btn btn--ghost" onClick={load}>
