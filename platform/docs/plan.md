@@ -6,6 +6,8 @@
 
 **Pivot (2026-12-09):** Bridge is the **control plane** — Connected Apps lists **products** using each tool (not Connect/Activity). Credentials / Variables / API Keys are live. Memry (and VoiceLink) connect accounts via Connector Service `/v1` only; see `docs/MEMRY_CONNECTOR_API.md`. Admin APIs live on the service under `/v1/admin/*` (platform Bearer).
 
+**Change (2026-12-18):** Bridge is also a product on the Connector Service: people connect tools in Bridge, and it is listed as **Celeris Bridge** among the connected products. The admin pages stay. See [../../docs/superpowers/specs/2026-12-18-celeris-bridge-as-product-design.md](../../docs/superpowers/specs/2026-12-18-celeris-bridge-as-product-design.md).
+
 **Goal (updated):** Flowise-style admin shell. Connected Apps = products-per-tool. API Keys / Credentials / Variables backed by admin APIs + Bridge Mongo for key metadata. Other sidebar modules remain placeholders.
 
 **Architecture:** React client → Node/Express server → Connector Service. Platform product secret calls `/v1/admin/*`. Consumer connect/action routes may still exist on the server but are not the Bridge UX.

@@ -1,8 +1,11 @@
 # CelerisBridge
 
-**Control plane** for the Connector Service: see which **products** (Memry, VoiceLink, platform, …) use each tool, and manage platform **API Keys**, **Credentials** status, and **Variables**.
+A **product** on the Connector Service, like Memry or VoiceLink: people connect Slack, Gmail and the other
+tools here. It also has the overview of which **products** use each tool, and manages platform **API Keys**,
+**Credentials** status and **Variables**.
 
-End users connect Slack/Gmail/etc. inside **Memry** (or VoiceLink) by calling Connector Service `/v1` APIs — not on this UI. Bridge does **not** show Memry tenants.
+Bridge's product ID is `platform`; on screen it reads **Celeris Bridge**. A person sees and manages only their own
+accounts. Other products show counts only, never their tenants or accounts.
 
 See also [docs/MEMRY_CONNECTOR_API.md](docs/MEMRY_CONNECTOR_API.md), and
 [../DEPLOY.md](../DEPLOY.md) for how this ships to production (the server runs
@@ -35,7 +38,8 @@ Browse **http://localhost:5174**.
 
 | Page | Source |
 |---|---|
-| Connected Apps | `GET /api/admin/usage` → products + connected counts per tool |
+| Connected Apps → a tool | `GET /api/admin/usage` → products + connected counts per tool |
+| Connected Apps → a tool → Manage your accounts | `/api/connections` (connect, disconnect, run actions). Jira and Teams connect only, no actions yet |
 | Credentials | `GET /api/admin/integrations` → OAuth apps configured? (no secrets) |
 | Variables | `GET /api/admin/variables` → non-secret service config |
 | API Keys | Bridge Mongo: create secret+hash once; paste `productId:hash` into service `PRODUCTS` |
