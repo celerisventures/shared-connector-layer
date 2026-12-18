@@ -70,6 +70,9 @@ function emailActions() {
 
 /** Allow list: connector → action → { writes, fields }. */
 export const ALLOWED_ACTIONS = {
+  // Connect only: no actions from Bridge yet.
+  teams: {},
+  jira: {},
   slack: {
     "channel.list": {
       writes: false,
@@ -247,6 +250,7 @@ export function mergeCatalogWithAllowList(connectors) {
       id,
       name: meta.name,
       kind: meta.kind,
+      auth: connector.auth,
       available: true,
       actions,
     };

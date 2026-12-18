@@ -51,6 +51,9 @@ describe("connections per user", () => {
           auth: "fake",
           actions: [{ name: "contact.list", required: [], writes: false }],
         },
+        { id: "teams", type: "chat", auth: "oauth", actions: [] },
+        { id: "jira", type: "issues", auth: "oauth", actions: [] },
+        { id: "whatsapp", type: "messaging", auth: "bridge", actions: [] },
       ],
       connections: [],
     };
@@ -71,6 +74,11 @@ describe("connections per user", () => {
           payload: { ok: true, data: { connections: store.connections } },
         }),
         "POST /v1/connections/session": (entry) => {
+          if (entry.json?.connector === "whatsapp") {
+            return {
+              payload: { ok: true, data: { connectionId: "wa_1", pairingCode: "ABCD-1234" } },
+            };
+          }
           return {
             payload: {
               ok: true,
@@ -315,5 +323,67 @@ describe("connections per user", () => {
     const res = await platform(agent.delete("/api/connections/conn_disc"));
     assert.equal(res.status, 200);
     assert.equal(res.body.data.revoked, false);
+  });
+
+  async function startSession(body) {
+    const app = await boot();
+    const { agent, userId } = await register(app, "start@example.com");
+    const res = await platform(agent.post("/api/connections/session")).send(body);
+    const sent = stub.requests.find(
+      (r) => r.method === "POST" && r.path === "/v1/connections/session",
+    );
+    return { res, sent, userId, agent };
+  }
+
+  it("teams and jira can start a connection", async () => {
+    const app = await boot();
+    const { agent } = await register(app, "tj@example.com");
+    for (const connector of ["teams", "jira"]) {
+      const res = await platform(agent.post("/api/connections/session")).send({ connector });
+      assert.equal(res.status, 200, connector);
+      assert.ok(res.body.data.connectUrl, connector);
+    }
+  });
+
+  it("jira forwards siteUrl", async () => {
+    const { sent } = await startSession({
+      connector: "jira",
+      siteUrl: "https://acme.atlassian.net",
+    });
+    assert.equal(sent.json.siteUrl, "https://acme.atlassian.net");
+  });
+
+  it("other connectors drop siteUrl and phone", async () => {
+    const { sent } = await startSession({
+      connector: "slack",
+      siteUrl: "https://acme.atlassian.net",
+      phone: "919800000000",
+    });
+    assert.equal("siteUrl" in sent.json, false);
+    assert.equal("phone" in sent.json, false);
+  });
+
+  it("whatsapp forwards phone and returns the pairing code", async () => {
+    const { res, sent, userId } = await startSession({
+      connector: "whatsapp",
+      phone: "919800000000",
+    });
+    assert.equal(sent.json.phone, "919800000000");
+    assert.equal(sent.json.reference, userId);
+    assert.deepEqual(res.body.data, { connectionId: "wa_1", pairingCode: "ABCD-1234" });
+  });
+
+  it("whatsapp without a phone is refused before the service is asked", async () => {
+    const { res, sent } = await startSession({ connector: "whatsapp", phone: "  " });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, "INVALID_INPUT");
+    assert.equal(sent, undefined);
+  });
+
+  it("tools include how each connector signs in", async () => {
+    const app = await boot();
+    const { agent } = await register(app, "tools@example.com");
+    const res = await agent.get("/api/tools");
+    assert.equal(res.body.data.tools.find((t) => t.id === "whatsapp").auth, "bridge");
   });
 });

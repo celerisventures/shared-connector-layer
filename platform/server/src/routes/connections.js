@@ -55,13 +55,30 @@ export function createConnectionsRouter(config, { callService }) {
         });
       }
 
-      const data = await callService("POST", "/v1/connections/session", {
-        body: {
-          connector,
-          reference: req.user.id,
-          returnUrl: `${config.clientBaseUrl ?? config.clientOrigin}/connected`,
-        },
-      });
+      const body = {
+        connector,
+        reference: req.user.id,
+        returnUrl: `${config.clientBaseUrl ?? config.clientOrigin}/connected`,
+      };
+      const { phone, siteUrl } = req.body;
+      // A bridge login pairs a phone instead of redirecting the browser.
+      if (meta.auth === "bridge") {
+        if (typeof phone !== "string" || !phone.trim()) {
+          throw new ApiError("INVALID_INPUT", "phone is required", 400, false);
+        }
+        body.phone = phone.trim();
+      }
+      if (connector === "jira" && typeof siteUrl === "string" && siteUrl) {
+        body.siteUrl = siteUrl;
+      }
+
+      const data = await callService("POST", "/v1/connections/session", { body });
+      if (meta.auth === "bridge") {
+        return sendOk(res, {
+          connectionId: data.connectionId,
+          pairingCode: data.pairingCode,
+        });
+      }
       return sendOk(res, { connectUrl: data.connectUrl });
     } catch (err) {
       next(err);
