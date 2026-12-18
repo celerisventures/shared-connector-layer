@@ -96,7 +96,7 @@ MongoDB on `127.0.0.1:27017`.
 
 **Workflows** in the sidebar is a drag-and-drop builder. A flow is a **Trigger (new email)**, **Condition** boxes
 that look for a keyword, **Action** boxes that call a connector skill (for example `email.reply`), and **End**
-boxes. **Run** sends a sample email through the flow and shows every step and the path taken. "New from
+boxes. **Run** sends an email through the flow and shows every step and the path taken. With a real account it takes the newest email you received, shows it, and waits for your confirmation; with a practice account you type a sample. "New from
 template" gives a ready flow: reply about pricing, reply to a complaint, or do nothing.
 
 Design: [../docs/superpowers/specs/2026-12-17-workflow-builder-demo-design.md](../docs/superpowers/specs/2026-12-17-workflow-builder-demo-design.md).

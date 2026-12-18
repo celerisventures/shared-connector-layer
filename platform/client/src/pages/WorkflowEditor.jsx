@@ -18,6 +18,8 @@ import { ErrorNotice } from "../components/ErrorNotice.jsx";
 import { NodeForm } from "../workflows/NodeForm.jsx";
 import { RunDialog } from "../workflows/RunDialog.jsx";
 import { RunPanel } from "../workflows/RunPanel.jsx";
+import { LatestEmailDialog } from "../workflows/LatestEmailDialog.jsx";
+import { latestReceived } from "../workflows/latestEmail.js";
 import {
   fromRf,
   highlightRun,
@@ -81,22 +83,29 @@ function EditorInner() {
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
   const [selectedId, setSelectedId] = useState(null);
-  const [meta, setMeta] = useState({ nodeTypes: [], actions: {}, connections: [] });
+  const [meta, setMeta] = useState({
+    nodeTypes: [],
+    actions: {},
+    connections: [],
+    tools: [],
+  });
   const [saveState, setSaveState] = useState("idle"); // idle | saving | saved
   const [error, setError] = useState(null);
   const [runDialogOpen, setRunDialogOpen] = useState(false);
   const [pendingTrigger, setPendingTrigger] = useState(null);
   const [runResult, setRunResult] = useState(null);
   const [running, setRunning] = useState(false);
+  const [latest, setLatest] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [flowData, types, conns] = await Promise.all([
+        const [flowData, types, conns, catalog] = await Promise.all([
           api.getFlow(id),
           api.nodeTypes(),
           api.connections(),
+          api.tools(),
         ]);
         if (cancelled) return;
         const rf = toRf(flowData.flow);
@@ -107,6 +116,7 @@ function EditorInner() {
           nodeTypes: types.nodeTypes || [],
           actions: types.actions || {},
           connections: conns.connections || [],
+          tools: catalog.tools || [],
         });
         setState({ status: "ready" });
       } catch (err) {
@@ -183,14 +193,60 @@ function EditorInner() {
     }
   }
 
-  // Run what is on screen: save first, then ask for the sample email.
+  // The accounts the email boxes use that are real, not practice ones.
+  function emailAccounts() {
+    const ids = new Set(
+      flow.nodes
+        .filter((n) => n.type === "action" && n.config.skill?.startsWith("email."))
+        .map((n) => n.config.connectionId),
+    );
+    const used = meta.connections.filter((c) => ids.has(c.id));
+    const real = used.some((c) => {
+      const auth = meta.tools.find((t) => t.id === c.connector)?.auth;
+      return auth && auth !== "fake";
+    });
+    return { used, real };
+  }
+
+  const sends = flow.nodes.some((n) => {
+    if (n.type !== "action") return false;
+    const connector = meta.connections.find((c) => c.id === n.config.connectionId)?.connector;
+    return Boolean(meta.actions[connector]?.[n.config.skill]?.writes);
+  });
+
+  async function showLatestEmail(accounts) {
+    if (accounts.length > 1) {
+      setError(new Error("Choose the same email account in every reply box."));
+      return;
+    }
+    setRunning(true);
+    setError(null);
+    try {
+      const [account] = accounts;
+      const data = await api.runAction(account.id, "email.list", { limit: 10 });
+      const email = latestReceived(data.result?.items, account.accountLabel);
+      if (email) setLatest(email);
+      else setError(new Error("No received email was found in this account."));
+    } catch (err) {
+      setError(err);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  // Run what is on screen: save first. A real account runs on its latest
+  // email; a practice one asks for a sample.
   async function onRunClick() {
-    if (await onSave()) setRunDialogOpen(true);
+    if (!(await onSave())) return;
+    const { used, real } = emailAccounts();
+    if (real) await showLatestEmail(used);
+    else setRunDialogOpen(true);
   }
 
   async function doRun(triggerData, confirmRealSend = false) {
     if (running) return; // a second click must never start a second send
     setRunDialogOpen(false);
+    setLatest(null);
     setPendingTrigger(null);
     setError(null);
     setRunning(true);
@@ -370,6 +426,12 @@ function EditorInner() {
         open={runDialogOpen}
         onRun={(triggerData) => doRun(triggerData)}
         onClose={() => setRunDialogOpen(false)}
+      />
+      <LatestEmailDialog
+        email={latest}
+        sends={sends}
+        onRun={(triggerData) => doRun(triggerData, sends)}
+        onClose={() => setLatest(null)}
       />
       <ConfirmDialog
         open={pendingTrigger !== null}
