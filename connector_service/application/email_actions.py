@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from connector_service.application import fields as f
 from connector_service.application import payload as read
 from connector_service.application.actions import register_action
 from connector_service.core.email import EmailDraft, EmailFilter, ReplyDraft
@@ -64,10 +65,66 @@ async def list_new(mail: EmailService, credential, payload: dict):
 
 
 for _connector in CONNECTORS:
-    register_action(_connector, "email.send", send, required=["to", "subject", "text"], writes=True)
     register_action(
-        _connector, "email.reply", reply, required=["messageId", "text"], writes=True
+        _connector,
+        "email.send",
+        send,
+        writes=True,
+        returns="SendResult",
+        fields=[
+            f.listing("to", of="text", required=True, note="One or more email addresses"),
+            f.text("subject", required=True),
+            f.longtext("text", required=True),
+            f.listing("cc", of="text"),
+            f.listing("bcc", of="text"),
+            f.longtext("html", note="Optional HTML body; plain text is still sent"),
+        ],
     )
-    register_action(_connector, "email.get", get_message, required=["messageId"], writes=False)
-    register_action(_connector, "email.list", list_messages, required=[], writes=False)
-    register_action(_connector, "email.listNew", list_new, required=[], writes=False)
+    register_action(
+        _connector,
+        "email.reply",
+        reply,
+        writes=True,
+        returns="SendResult",
+        fields=[
+            f.text("messageId", required=True, note="The message being replied to"),
+            f.longtext("text", required=True),
+            f.boolean("replyAll", note="Reply to everyone on the message"),
+            f.longtext("html"),
+        ],
+    )
+    register_action(
+        _connector,
+        "email.get",
+        get_message,
+        writes=False,
+        returns="EmailMessage",
+        fields=[f.text("messageId", required=True)],
+    )
+    register_action(
+        _connector,
+        "email.list",
+        list_messages,
+        writes=False,
+        returns="EmailPage",
+        fields=[
+            f.text("sender", note="Match the sender's address"),
+            f.text("subject", note="Match words in the subject"),
+            f.boolean("unread"),
+            f.datetime_("after"),
+            f.datetime_("before"),
+            f.page_token(),
+            f.limit(),
+        ],
+    )
+    register_action(
+        _connector,
+        "email.listNew",
+        list_new,
+        writes=False,
+        returns="SyncPage",
+        fields=[
+            f.text("cursor", note="Carry over from the previous call's next_cursor"),
+            f.page_token(),
+        ],
+    )

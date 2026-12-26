@@ -88,7 +88,16 @@ function EditorInner() {
     actions: {},
     connections: [],
     tools: [],
+    // The result types and trigger shapes the service describes, for `{{…}}`.
+    types: {},
+    triggers: [],
   });
+  const connectorOfConnection = useCallback(
+    (connectionId) =>
+      meta.connections.find((c) => c.id === connectionId)?.connector ?? null,
+    [meta.connections],
+  );
+
   const [saveState, setSaveState] = useState("idle"); // idle | saving | saved
   const [error, setError] = useState(null);
   const [runDialogOpen, setRunDialogOpen] = useState(false);
@@ -117,6 +126,8 @@ function EditorInner() {
           actions: types.actions || {},
           connections: conns.connections || [],
           tools: catalog.tools || [],
+          types: types.types || {},
+          triggers: types.triggers || [],
         });
         setState({ status: "ready" });
       } catch (err) {
@@ -399,7 +410,7 @@ function EditorInner() {
                 nodeTypes={meta.nodeTypes}
                 actions={meta.actions}
                 connections={meta.connections}
-                references={referenceOptions(flow, selected.id)}
+                references={referenceOptions(flow, selected.id, meta, connectorOfConnection)}
                 onRename={(value) => patchSelected({ name: value })}
                 onChange={(config) => patchSelected({ config })}
               />

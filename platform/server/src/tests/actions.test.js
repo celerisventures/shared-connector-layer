@@ -5,7 +5,10 @@ import request from "supertest";
 import { createApp } from "../app.js";
 import { assertTestDatabase } from "../config.js";
 import { createConnectorClient } from "../connector/client.js";
-import { ALLOWED_ACTIONS } from "../connector/policy.js";
+import { resetCatalogCache } from "../connector/catalog.js";
+import { indexCatalog } from "../connector/catalog.js";
+import { ENABLED_ACTIONS, getAllowedAction } from "../connector/policy.js";
+import { CATALOG_FIXTURE } from "./catalogFixture.js";
 import { ConnectionOwner } from "../models/ConnectionOwner.js";
 import { Session } from "../models/Session.js";
 import { User } from "../models/User.js";
@@ -29,6 +32,7 @@ describe("actions", () => {
   });
 
   beforeEach(async () => {
+    resetCatalogCache();
     await Promise.all([
       User.deleteMany({}),
       Session.deleteMany({}),
@@ -140,27 +144,34 @@ describe("actions", () => {
     return { app, agent, userId };
   }
 
-  it("every write in the table is marked writes", () => {
-    for (const [connector, actions] of Object.entries(ALLOWED_ACTIONS)) {
-      for (const [name, spec] of Object.entries(actions)) {
-        assert.equal(
-          typeof spec.writes,
-          "boolean",
-          `${connector}.${name} missing writes`,
-        );
-        if (
-          name.includes("send") ||
-          name.includes("create") ||
-          name.includes("update") ||
-          name.includes("cancel") ||
-          name.includes("upload") ||
-          name.includes("delete") ||
-          name.includes("reply")
-        ) {
-          assert.equal(spec.writes, true, `${connector}.${name}`);
-        }
+  it("every action Bridge offers is one the service describes", () => {
+    // The names here; the shapes from the service. An enabled name the service
+    // does not describe would be dead, and is caught before anyone clicks it.
+    const catalog = indexCatalog(CATALOG_FIXTURE);
+    for (const [connector, names] of Object.entries(ENABLED_ACTIONS)) {
+      for (const name of names) {
+        const described = getAllowedAction(catalog, connector, name);
+        assert.ok(described, `${connector}.${name} is enabled but not in the catalog`);
+        assert.equal(typeof described.writes, "boolean", `${connector}.${name} writes`);
+        assert.ok(Array.isArray(described.fields), `${connector}.${name} fields`);
       }
     }
+  });
+
+  it("an action Bridge does not offer is refused even though the service has it", () => {
+    const catalog = indexCatalog(CATALOG_FIXTURE);
+    assert.ok(catalog.action("gmail", "email.send"), "fixture has it");
+    assert.equal(getAllowedAction(catalog, "gmail", "no.such.action"), null);
+  });
+
+  it("an action whose inputs the service does not describe is not offered", () => {
+    // Without a field list there is nothing to filter an payload against,
+    // so the action is withheld rather than passed through unchecked.
+    const stripped = structuredClone(CATALOG_FIXTURE);
+    const gmail = stripped.connectors.find((c) => c.id === "gmail");
+    delete gmail.actions.find((a) => a.name === "email.send").input;
+    const catalog = indexCatalog(stripped);
+    assert.equal(getAllowedAction(catalog, "gmail", "email.send"), null);
   });
 
   it("action not in the table → ACTION_NOT_ALLOWED and no request to stub", async () => {

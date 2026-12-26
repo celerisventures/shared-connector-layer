@@ -5,12 +5,12 @@ export function LatestEmailDialog({ email, sends, onRun, onClose }) {
     <div className="confirm-dialog" role="dialog" aria-modal="true" aria-label="Latest email">
       <h3 className="confirm-dialog__title">Latest email</h3>
       <p>
-        <strong>From:</strong> {email.from}
+        <strong>From:</strong> {email.sender}
       </p>
       <p>
         <strong>Subject:</strong> {email.subject}
       </p>
-      <pre className="code-block">{email.body}</pre>
+      <pre className="code-block">{email.text}</pre>
       {sends ? <p>If a rule matches, a real reply goes to this sender.</p> : null}
       <div className="panel__row">
         <button type="button" className="btn btn--primary" onClick={() => onRun(email)}>

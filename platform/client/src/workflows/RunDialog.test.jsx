@@ -24,15 +24,15 @@ describe("RunDialog", () => {
     expect(screen.getByRole("button", { name: /run now/i }).disabled).toBe(true);
   });
 
-  it("Run passes the four values", async () => {
+  it("Run passes the four values, named as the connector names them", async () => {
     const onRun = vi.fn();
     render(<RunDialog open onRun={onRun} onClose={() => {}} />);
     await userEvent.click(screen.getByRole("button", { name: /run now/i }));
     expect(onRun).toHaveBeenCalledWith({
-      from: "meera@example.com",
+      id: "FAKE-M3",
+      sender: "meera@example.com",
       subject: "How much does the pro plan cost?",
-      body: "Hi, what is the price of the pro plan?",
-      messageId: "FAKE-M3",
+      text: "Hi, what is the price of the pro plan?",
     });
   });
 

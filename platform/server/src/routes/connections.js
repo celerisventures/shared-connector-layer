@@ -6,7 +6,8 @@ import {
   listOwned,
   recordFakeOwnership,
 } from "../connector/ownership.js";
-import { ALLOWED_ACTIONS } from "../connector/policy.js";
+import { loadCatalog } from "../connector/catalog.js";
+import { ENABLED_ACTIONS } from "../connector/policy.js";
 import { ApiError, sendOk } from "../respond.js";
 
 export function createConnectionsRouter(config, { callService }) {
@@ -27,13 +28,13 @@ export function createConnectionsRouter(config, { callService }) {
       if (typeof connector !== "string" || !connector) {
         throw new ApiError("INVALID_INPUT", "connector is required", 400, false);
       }
-      if (!ALLOWED_ACTIONS[connector]) {
+      if (!ENABLED_ACTIONS[connector]) {
         throw new ApiError("NOT_FOUND", "Unknown connector", 404, false);
       }
 
       // Ignore any reference or returnUrl from the browser.
-      const catalog = await callService("GET", "/v1/connectors");
-      const meta = (catalog.connectors || []).find((c) => c.id === connector);
+      const catalog = await loadCatalog(callService);
+      const meta = catalog.connectors.get(connector);
       if (!meta) {
         throw new ApiError("NOT_FOUND", "Unknown connector", 404, false);
       }

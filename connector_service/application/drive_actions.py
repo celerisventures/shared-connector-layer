@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 
+from connector_service.application import fields as f
 from connector_service.application import payload as read
 from connector_service.application.actions import register_action
 from connector_service.core.drive import DriveUpload
@@ -66,14 +67,36 @@ async def delete_file(files: FileService, credential, payload: dict):
 
 
 for _connector in CONNECTORS:
-    register_action(_connector, "drive.list", list_files, required=[], writes=False)
-    register_action(_connector, "drive.get", get_file, required=["fileId"], writes=False)
-    register_action(_connector, "drive.download", download_file, required=["fileId"], writes=False)
     register_action(
-        _connector,
-        "drive.upload",
-        upload_file,
-        required=["name", "mimeType", "contentBase64"],
-        writes=True,
+        _connector, "drive.list", list_files, writes=False,
+        returns="DriveFilePage",
+        fields=[
+            f.text("query", note="Match words in the file name"),
+            f.text("parentId", note="Only inside this folder"),
+            f.page_token(),
+            f.limit(),
+        ],
     )
-    register_action(_connector, "drive.delete", delete_file, required=["fileId"], writes=True)
+    register_action(
+        _connector, "drive.get", get_file, writes=False,
+        returns="DriveFile", fields=[f.text("fileId", required=True)],
+    )
+    # Not DriveDownload: the handler adds the bytes as base64 for the product.
+    register_action(
+        _connector, "drive.download", download_file, writes=False,
+        returns="object", fields=[f.text("fileId", required=True)],
+    )
+    register_action(
+        _connector, "drive.upload", upload_file, writes=True,
+        returns="DriveFile",
+        fields=[
+            f.text("name", required=True),
+            f.text("mimeType", required=True, note="For example application/pdf"),
+            f.file("contentBase64", required=True, note="The file's bytes, base64 encoded"),
+            f.text("parentId", note="The folder to put it in"),
+        ],
+    )
+    register_action(
+        _connector, "drive.delete", delete_file, writes=True,
+        returns="object", fields=[f.text("fileId", required=True)],
+    )

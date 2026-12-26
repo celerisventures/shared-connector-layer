@@ -5,6 +5,7 @@ import request from "supertest";
 import { createApp } from "../app.js";
 import { assertTestDatabase } from "../config.js";
 import { createConnectorClient } from "../connector/client.js";
+import { resetCatalogCache } from "../connector/catalog.js";
 import { ConnectionOwner } from "../models/ConnectionOwner.js";
 import { Session } from "../models/Session.js";
 import { User } from "../models/User.js";
@@ -28,6 +29,7 @@ describe("connections per user", () => {
   });
 
   beforeEach(async () => {
+    resetCatalogCache();
     await Promise.all([
       User.deleteMany({}),
       Session.deleteMany({}),

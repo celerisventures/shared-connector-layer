@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from connector_service.application import fields as f
 from connector_service.application import payload as read
 from connector_service.application.actions import register_action
 from connector_service.core.calendar import EventDraft, EventFilter
@@ -31,6 +32,18 @@ def _draft(payload: dict) -> EventDraft:
         attendees=people,
         calendar_id=read.optional_text(payload, "calendarId"),
     )
+
+
+_EVENT_FIELDS = [
+    f.text("title", required=True),
+    f.datetime_("startAt", required=True),
+    f.datetime_("endAt", required=True),
+    f.longtext("description"),
+    f.text("location"),
+    f.boolean("allDay"),
+    f.listing("attendees", of="text", note="Email addresses to invite"),
+    f.text("calendarId", note="Leave empty for the default calendar"),
+]
 
 
 async def list_calendars(calendar: CalendarService, credential, payload: dict):
@@ -82,19 +95,38 @@ async def cancel_event(calendar: CalendarService, credential, payload: dict):
 
 
 for _connector in CONNECTORS:
-    register_action(_connector, "calendar.listCalendars", list_calendars, required=[], writes=False)
-    register_action(_connector, "calendar.listEvents", list_events, required=[], writes=False)
-    register_action(_connector, "calendar.getEvent", get_event, required=["eventId"], writes=False)
     register_action(
-        _connector, "calendar.createEvent", create_event, required=["title", "startAt", "endAt"], writes=True
+        _connector, "calendar.listCalendars", list_calendars, writes=False,
+        returns="CalendarRef", returns_many=True, fields=[],
     )
     register_action(
-        _connector,
-        "calendar.updateEvent",
-        update_event,
-        required=["eventId", "title", "startAt", "endAt"],
-        writes=True,
+        _connector, "calendar.listEvents", list_events, writes=False,
+        returns="EventPage",
+        fields=[
+            f.text("calendarId", note="Leave empty for the default calendar"),
+            f.datetime_("after"),
+            f.datetime_("before"),
+            f.text("query", note="Match words in the title"),
+            f.page_token(),
+            f.limit(),
+        ],
     )
     register_action(
-        _connector, "calendar.cancelEvent", cancel_event, required=["eventId"], writes=True
+        _connector, "calendar.getEvent", get_event, writes=False,
+        returns="CalendarEvent",
+        fields=[f.text("eventId", required=True), f.text("calendarId")],
+    )
+    register_action(
+        _connector, "calendar.createEvent", create_event, writes=True,
+        returns="CalendarEvent", fields=_EVENT_FIELDS,
+    )
+    register_action(
+        _connector, "calendar.updateEvent", update_event, writes=True,
+        returns="CalendarEvent",
+        fields=[f.text("eventId", required=True), *_EVENT_FIELDS],
+    )
+    register_action(
+        _connector, "calendar.cancelEvent", cancel_event, writes=True,
+        returns="object",
+        fields=[f.text("eventId", required=True), f.text("calendarId")],
     )

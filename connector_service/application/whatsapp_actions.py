@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import re
 
+from connector_service.application import fields as f
 from connector_service.application import payload as read
 from connector_service.application.actions import register_action
 from connector_service.core.errors import ConnectorError
@@ -51,16 +52,21 @@ async def get_media(messaging: MessagingService, credential, payload: dict, cont
     }
 
 
+# Not SentMessage: the handler returns the id, recipient and time only,
+# deliberately without the message text (it is kept out of the idempotency record).
 register_action(
-    "whatsapp", "message.send", send_message, required=["to", "text"], writes=True
+    "whatsapp", "message.send", send_message, writes=True,
+    returns="object",
+    fields=[
+        f.text("to", required=True, note="Phone number in international format"),
+        f.longtext("text", required=True),
+    ],
 )
+# Not MediaFile: the handler adds the bytes as base64 for the product.
 register_action(
-    "whatsapp",
-    "media.get",
-    get_media,
-    required=["mediaId"],
-    writes=False,
-    needs_context=True,
+    "whatsapp", "media.get", get_media, writes=False, needs_context=True,
+    returns="object",
+    fields=[f.text("mediaId", required=True)],
 )
 
 

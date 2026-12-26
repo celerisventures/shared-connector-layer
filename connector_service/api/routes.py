@@ -13,7 +13,7 @@ from connector_service.api.auth import authenticate, read_scope
 from connector_service.api.responses import ok
 from connector_service.application.actions import ActionRegistry
 from connector_service.application.bridge_login import start_bridge_session
-from connector_service.application.catalog import is_bridge, list_connectors
+from connector_service.application.catalog import is_bridge, list_connectors, types_for
 from connector_service.application.connections import create_fake_connection, list_connections
 from connector_service.application.disconnect import disconnect
 from connector_service.application.oauth_flow import start_session
@@ -65,18 +65,17 @@ def v1_blueprint(
 
     @v1.get("/connectors")
     def connectors():
-        return ok(
-            {
-                "connectors": list_connectors(
-                    adapters=adapters,
-                    oauth_adapters=oauth_adapters,
-                    raw_adapters=raw_adapters,
-                    actions=actions,
-                    use_fake=settings.use_fake_adapters,
-                    bridge_adapters=bridge_adapters,
-                )
-            }
+        listing = list_connectors(
+            adapters=adapters,
+            oauth_adapters=oauth_adapters,
+            raw_adapters=raw_adapters,
+            actions=actions,
+            use_fake=settings.use_fake_adapters,
+            bridge_adapters=bridge_adapters,
         )
+        # `types` describes every result an action returns, so a caller can
+        # offer the fields of an earlier step without a second request.
+        return ok({"connectors": listing, "types": types_for(listing)})
 
     @v1.delete("/connections/<connection_id>")
     async def delete_connection(connection_id: str):

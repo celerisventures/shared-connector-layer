@@ -25,11 +25,12 @@ const mail = (over) => ({
 describe("latestReceived", () => {
   it("skips mail I sent and takes the newest from someone else", () => {
     const mine = mail({ id: "sent", sender: "Me <ME@example.com>" });
-    expect(latestReceived([mine, mail()], ME)).toEqual({
-      from: "Asha <asha@example.com>",
+    // The connector's own field names are kept, and so are its other fields.
+    expect(latestReceived([mine, mail()], ME)).toMatchObject({
+      id: "m1",
+      sender: "Asha <asha@example.com>",
       subject: "Order problem",
-      body: "I have a complaint about my last order.",
-      messageId: "m1",
+      text: "I have a complaint about my last order.",
     });
   });
 
@@ -41,13 +42,13 @@ describe("latestReceived", () => {
   it("leaves out quoted earlier mail so its words do not match", () => {
     const text =
       "I have a complaint.\r\n\r\nOn Fri, 18 Dec 2026, Me <me@example.com>\r\nwrote:\r\n> what is the price?";
-    expect(latestReceived([mail({ text })], ME).body).toBe("I have a complaint.");
+    expect(latestReceived([mail({ text })], ME).text).toBe("I have a complaint.");
   });
 
   it("fills an empty subject or body", () => {
     const data = latestReceived([mail({ subject: "", text: "" })], ME);
     expect(data.subject).toBe("(no subject)");
-    expect(data.body).toBe("(no text)");
+    expect(data.text).toBe("(no text)");
   });
 });
 
@@ -105,10 +106,10 @@ describe("Run with a real account", () => {
     await userEvent.click(screen.getByRole("button", { name: "Run and send for real" }));
     expect(run).toHaveBeenCalledWith(flowId, {
       triggerData: {
-        from: "Asha <asha@example.com>",
+        sender: "Asha <asha@example.com>",
         subject: "Order problem",
-        body: "I have a complaint about my last order.",
-        messageId: "m1",
+        text: "I have a complaint about my last order.",
+        id: "m1",
       },
       confirmRealSend: true,
     });

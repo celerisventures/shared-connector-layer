@@ -1,4 +1,5 @@
 import http from "node:http";
+import { CATALOG_FIXTURE } from "./catalogFixture.js";
 
 /**
  * In-process Connector Service stub with the service envelope.
@@ -30,7 +31,12 @@ export function startStubService({
     requests.push(entry);
 
     const key = `${req.method} ${url.pathname}`;
-    const handler = handlers[key] || handlers["*"];
+    // Bridge reads the catalog to know what an action takes, so most routes
+    // need one. It comes before "*", which is there for the action routes:
+    // a test that means to answer the catalog gives its exact key.
+    const catalogDefault =
+      key === "GET /v1/connectors" ? () => ({ payload: { ok: true, data: CATALOG_FIXTURE } }) : null;
+    const handler = handlers[key] || catalogDefault || handlers["*"];
 
     if (hangWrites && req.method === "POST" && url.pathname.includes("/actions/")) {
       // Delay long enough for a short client timeout, then finish so the server can close.

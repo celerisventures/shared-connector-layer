@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from connector_service.application import chat_watches
+from connector_service.application import fields as f
 from connector_service.application import payload as read
 from connector_service.application.actions import register_action
 from connector_service.ports.chat_service import ChatService
@@ -57,29 +58,43 @@ async def channel_watched(adapter, credential, payload: dict, context):
     )
 
 
-register_action("slack", "message.send", send_message, required=["target", "text"], writes=True)
-register_action("slack", "channel.list", list_channels, required=[], writes=False)
-register_action("slack", "user.findByEmail", find_user_by_email, required=["email"], writes=False)
+_SEND = [
+    f.text("target", required=True, note="Channel id or name, or a user id"),
+    f.longtext("text", required=True),
+]
+_LIST_CHANNELS = [f.page_token(), f.limit()]
+_FIND_USER = [f.text("email", required=True)]
+_TARGET = [f.text("target", required=True, note="Channel id or name")]
 
-register_action("teams", "message.send", send_message, required=["target", "text"], writes=True)
-register_action("teams", "channel.list", list_channels, required=[], writes=False)
-register_action("teams", "user.findByEmail", find_user_by_email, required=["email"], writes=False)
+
+def _chat(connector: str) -> None:
+    register_action(
+        connector, "message.send", send_message, writes=True,
+        returns="SentMessage", fields=_SEND,
+    )
+    register_action(
+        connector, "channel.list", list_channels, writes=False,
+        returns="ChannelPage", fields=_LIST_CHANNELS,
+    )
+    register_action(
+        connector, "user.findByEmail", find_user_by_email, writes=False,
+        returns="ChatUser", fields=_FIND_USER,
+    )
+
+
+_chat("slack")
+_chat("teams")
+
+# Teams only: the service watches a channel and forwards its messages as events.
 register_action(
-    "teams", "channel.watch", channel_watch, required=["target"], writes=False, needs_context=True
+    "teams", "channel.watch", channel_watch, writes=False, needs_context=True,
+    returns="object", fields=_TARGET,
 )
 register_action(
-    "teams",
-    "channel.unwatch",
-    channel_unwatch,
-    required=["target"],
-    writes=False,
-    needs_context=True,
+    "teams", "channel.unwatch", channel_unwatch, writes=False, needs_context=True,
+    returns="object", fields=_TARGET,
 )
 register_action(
-    "teams", "channel.watched", channel_watched, required=[], writes=False, needs_context=True
+    "teams", "channel.watched", channel_watched, writes=False, needs_context=True,
+    returns="object", fields=[],
 )
-
-from connector_service.application.chat_watches import remove_connection_from_watches  # noqa: E402
-from connector_service.application.disconnect_hooks import register_disconnect_hook  # noqa: E402
-
-register_disconnect_hook("teams", remove_connection_from_watches)

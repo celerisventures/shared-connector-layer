@@ -11,7 +11,7 @@ function flow(overrides = {}) {
         id: "cond-price",
         type: "condition",
         config: {
-          field: "{{trigger.subject}} {{trigger.body}}",
+          field: "{{trigger.subject}} {{trigger.text}}",
           operator: "contains",
           value: "price",
         },
@@ -22,7 +22,7 @@ function flow(overrides = {}) {
         config: {
           connectionId: "conn_1",
           skill: "email.reply",
-          fields: { messageId: "{{trigger.messageId}}", text: "Hi {{trigger.from}}" },
+          fields: { messageId: "{{trigger.id}}", text: "Hi {{trigger.sender}}" },
         },
       },
       { id: "end-yes", type: "end", config: { result: "sent {{reply-price.id}}" } },
@@ -39,10 +39,10 @@ function flow(overrides = {}) {
 }
 
 const EMAIL = {
-  from: "meera@example.com",
+  id: "FAKE-M3",
+  sender: "meera@example.com",
   subject: "Pro plan",
-  body: "What is the PRICE?",
-  messageId: "FAKE-M3",
+  text: "What is the PRICE?",
 };
 
 function harness(runActionImpl) {
@@ -103,7 +103,7 @@ describe("runFlow", () => {
 
   it("the false branch skips the action", async () => {
     const h = harness();
-    const result = await run(flow(), { ...EMAIL, body: "hello" , subject: "hi"}, h);
+    const result = await run(flow(), { ...EMAIL, text: "hello" , subject: "hi"}, h);
     assert.equal(result.status, "done");
     assert.deepEqual(
       h.steps.map((s) => s.nodeId),
@@ -181,9 +181,9 @@ describe("runFlow", () => {
   it("email text that looks like a reference is sent literally", async () => {
     const h = harness();
     const f = flow();
-    f.nodes[2].config.fields.text = "{{trigger.body}}";
-    await run(f, { ...EMAIL, body: "price {{trigger.from}}" }, h);
-    assert.equal(h.calls[0].payload.text, "price {{trigger.from}}");
+    f.nodes[2].config.fields.text = "{{trigger.text}}";
+    await run(f, { ...EMAIL, text: "price {{trigger.sender}}" }, h);
+    assert.equal(h.calls[0].payload.text, "price {{trigger.sender}}");
   });
 
   it("a loop that bypassed validation stops at maxSteps", async () => {
@@ -203,7 +203,7 @@ describe("runFlow", () => {
     const f = flow();
     f.edges = f.edges.filter((e) => e.branch !== "false");
     const h = harness();
-    const result = await run(f, { ...EMAIL, subject: "x", body: "y" }, h);
+    const result = await run(f, { ...EMAIL, subject: "x", text: "y" }, h);
     assert.equal(result.status, "done");
     assert.equal(h.steps.length, 2);
   });

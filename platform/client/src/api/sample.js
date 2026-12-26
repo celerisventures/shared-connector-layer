@@ -262,7 +262,7 @@ function sampleTemplateFlow() {
         id: "cond-price",
         type: "condition",
         name: "Asks about price?",
-        config: { field: "{{trigger.subject}} {{trigger.body}}", operator: "contains", value: "price" },
+        config: { field: "{{trigger.subject}} {{trigger.text}}", operator: "contains", value: "price" },
         position: { x: 260, y: 100 },
       },
       {
@@ -272,7 +272,7 @@ function sampleTemplateFlow() {
         config: {
           connectionId: "",
           skill: "email.reply",
-          fields: { messageId: "{{trigger.messageId}}", text: "Thanks for asking about pricing." },
+          fields: { messageId: "{{trigger.id}}", text: "Thanks for asking about pricing." },
         },
         position: { x: 560, y: 0 },
       },

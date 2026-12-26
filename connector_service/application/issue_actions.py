@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 from connector_service.application import issue_watches
+from connector_service.application import fields as f
 from connector_service.application import payload as read
 from connector_service.application.actions import register_action
 from connector_service.application.disconnect_hooks import register_disconnect_hook
@@ -196,28 +197,73 @@ async def watched_projects(adapter, credential, payload: dict, context):
     return await issue_watches.list_watched(store=context[0], connection=context[1])
 
 
-def _register(name, handler, required, *, writes=False, needs_context=False):
+def _register(name, handler, *, writes=False, needs_context=False, returns=None,
+              returns_many=False, fields=None):
     register_action(
-        "jira", name, handler, required=required, writes=writes, needs_context=needs_context
+        "jira", name, handler, writes=writes, needs_context=needs_context,
+        returns=returns, returns_many=returns_many, fields=fields,
     )
 
 
-_register("project.list", list_projects, [])
-_register("issueType.list", list_issue_types, ["projectKey"])
-_register("issue.search", search_issues, [], needs_context=True)
-_register("issue.get", get_issue, ["issueKey"], needs_context=True)
+# What an issue's fields are called when creating or changing one.
+_ISSUE_CHANGES = [
+    f.longtext("description"),
+    f.text("assigneeId", note="The account id, from user.search"),
+    f.text("priority"),
+    f.listing("labels", of="text", note="Single words, no spaces"),
+]
+# issue.search takes either jql, or one or more of these.
+_SEARCH_FILTERS = [
+    f.text("jql", note="A JQL query. Give this, or the filters below, not both"),
+    f.text("projectKey", note="For example ENG"),
+    f.text("status"),
+    f.text("assigneeId"),
+    f.text("text", note="Match words in the summary or description"),
+    f.datetime_("updatedAfter"),
+    f.page_token(),
+    f.limit(),
+]
+
+_register("project.list", list_projects, returns="ProjectPage",
+          fields=[f.page_token(), f.limit()])
+# Wrapped as {"issueTypes": [...]} by the handler, so an object, not a list.
+_register("issueType.list", list_issue_types, returns="object",
+          fields=[f.text("projectKey", required=True)])
+_register("issue.search", search_issues, needs_context=True, returns="IssuePage",
+          fields=_SEARCH_FILTERS)
+_register("issue.get", get_issue, needs_context=True, returns="Issue",
+          fields=[f.text("issueKey", required=True, note="For example ENG-14")])
 _register(
-    "issue.create", create_issue, ["projectKey", "issueType", "summary"],
-    writes=True, needs_context=True,
+    "issue.create", create_issue, writes=True, needs_context=True, returns="CreatedIssue",
+    fields=[
+        f.text("projectKey", required=True),
+        f.text("issueType", required=True, note="From issueType.list"),
+        f.text("summary", required=True),
+        *_ISSUE_CHANGES,
+    ],
 )
-_register("issue.update", update_issue, ["issueKey"], writes=True)
-_register("issue.transitions", list_transitions, ["issueKey"])
-_register("issue.transition", transition_issue, ["issueKey", "transitionId"], writes=True)
-_register("comment.add", add_comment, ["issueKey", "text"], writes=True)
-_register("comment.list", list_comments, ["issueKey"])
-_register("user.search", search_users, ["query"])
-_register("user.findByEmail", find_user_by_email, ["email"])
-_register("project.watch", watch_project, ["projectKey"], needs_context=True)
-_register("project.unwatch", unwatch_project, ["projectKey"], needs_context=True)
-_register("project.watched", watched_projects, [], needs_context=True)
+_register("issue.update", update_issue, writes=True, returns="object",
+          fields=[f.text("issueKey", required=True), f.text("summary"), *_ISSUE_CHANGES])
+_register("issue.transitions", list_transitions, returns="object",
+          fields=[f.text("issueKey", required=True)])
+_register(
+    "issue.transition", transition_issue, writes=True, returns="object",
+    fields=[
+        f.text("issueKey", required=True),
+        f.text("transitionId", required=True, note="From issue.transitions"),
+    ],
+)
+_register("comment.add", add_comment, writes=True, returns="Comment",
+          fields=[f.text("issueKey", required=True), f.longtext("text", required=True)])
+_register("comment.list", list_comments, returns="CommentPage",
+          fields=[f.text("issueKey", required=True), f.page_token(), f.limit()])
+_register("user.search", search_users, returns="object",
+          fields=[f.text("query", required=True), f.text("projectKey")])
+_register("user.findByEmail", find_user_by_email, returns="IssueUser",
+          fields=[f.text("email", required=True)])
+_register("project.watch", watch_project, needs_context=True, returns="object",
+          fields=[f.text("projectKey", required=True)])
+_register("project.unwatch", unwatch_project, needs_context=True, returns="object",
+          fields=[f.text("projectKey", required=True)])
+_register("project.watched", watched_projects, needs_context=True, returns="object", fields=[])
 register_disconnect_hook("jira", issue_watches.remove_issue_watch)

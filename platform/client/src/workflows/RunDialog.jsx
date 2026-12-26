@@ -1,10 +1,12 @@
 import { useState } from "react";
 
+// The field names the connector itself uses, so `{{trigger.sender}}` in the
+// canvas and this form mean the same thing.
 const SAMPLE = {
-  from: "meera@example.com",
+  id: "FAKE-M3",
+  sender: "meera@example.com",
   subject: "How much does the pro plan cost?",
-  body: "Hi, what is the price of the pro plan?",
-  messageId: "FAKE-M3",
+  text: "Hi, what is the price of the pro plan?",
 };
 
 /** Asks for the sample email a run starts from. */
@@ -25,20 +27,20 @@ export function RunDialog({ open, onRun, onClose }) {
         }}
       >
         <div className="node-form__field">
-          <label htmlFor="run-from">From</label>
-          <input id="run-from" value={values.from} onChange={set("from")} />
+          <label htmlFor="run-sender">From</label>
+          <input id="run-sender" value={values.sender} onChange={set("sender")} />
         </div>
         <div className="node-form__field">
           <label htmlFor="run-subject">Subject</label>
           <input id="run-subject" value={values.subject} onChange={set("subject")} />
         </div>
         <div className="node-form__field">
-          <label htmlFor="run-body">Body</label>
-          <textarea id="run-body" rows={4} value={values.body} onChange={set("body")} />
+          <label htmlFor="run-text">Body</label>
+          <textarea id="run-text" rows={4} value={values.text} onChange={set("text")} />
         </div>
         <div className="node-form__field">
           <label htmlFor="run-message-id">Message id</label>
-          <input id="run-message-id" value={values.messageId} onChange={set("messageId")} />
+          <input id="run-message-id" value={values.id} onChange={set("id")} />
           <small>
             FAKE-M1 to FAKE-M3 work in fake mode. With a real Gmail account, use a real message id.
           </small>

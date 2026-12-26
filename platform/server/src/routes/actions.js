@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireUser } from "../auth/session.js";
 import { getOwned } from "../connector/ownership.js";
+import { loadCatalog } from "../connector/catalog.js";
 import { getAllowedAction } from "../connector/policy.js";
 import {
   assertIdempotencyKey,
@@ -19,7 +20,8 @@ export function createActionsRouter({ callService }) {
       try {
         const { id, action } = req.params;
         const owned = await getOwned(req.user.id, id, callService);
-        const allowed = getAllowedAction(owned.connector, action);
+        const catalog = await loadCatalog(callService);
+        const allowed = getAllowedAction(catalog, owned.connector, action);
         if (!allowed) {
           throw new ApiError(
             "ACTION_NOT_ALLOWED",

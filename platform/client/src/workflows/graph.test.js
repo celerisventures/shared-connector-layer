@@ -1,12 +1,40 @@
 import { describe, expect, it } from "vitest";
 import {
-  TRIGGER_FIELDS,
   fromRf,
   highlightRun,
   newNode,
   referenceOptions,
   toRf,
 } from "./graph.js";
+
+// What `GET /api/node-types` returns, shortened: the service describes both
+// the trigger's event and each action's result, so nothing is listed here.
+const CATALOG = {
+  triggers: [
+    {
+      source: "email",
+      type: "EmailMessage",
+      fields: ["id", "thread_id", "sender", "to", "subject", "text"],
+    },
+  ],
+  actions: {
+    gmail: {
+      "email.reply": { output: { type: "object", ref: "SendResult" } },
+    },
+  },
+  types: {
+    SendResult: {
+      fields: {
+        message_id: { type: "text" },
+        thread_id: { type: "text" },
+        sent_at: { type: "datetime" },
+      },
+    },
+  },
+};
+
+const TRIGGER_FIELDS = CATALOG.triggers[0].fields;
+const connectorOf = () => "gmail";
 
 function flow() {
   return {
@@ -50,7 +78,7 @@ describe("graph helpers", () => {
   it("newNode gives each type its default config", () => {
     expect(newNode("trigger", [], { x: 0, y: 0 }).id).toBe("trigger");
     expect(newNode("condition", [], { x: 0, y: 0 }).config).toEqual({
-      field: "{{trigger.subject}} {{trigger.body}}",
+      field: "{{trigger.subject}} {{trigger.text}}",
       operator: "contains",
       value: "",
     });
@@ -85,7 +113,7 @@ describe("graph helpers", () => {
   });
 
   it("referenceOptions lists upstream nodes only", () => {
-    const refs = referenceOptions(flow(), "reply-price");
+    const refs = referenceOptions(flow(), "reply-price", CATALOG, connectorOf);
     expect(refs).toContain("{{trigger.subject}}");
     for (const f of TRIGGER_FIELDS) expect(refs).toContain(`{{trigger.${f}}}`);
     expect(refs).toContain("{{cond-price.matched}}");
@@ -94,7 +122,7 @@ describe("graph helpers", () => {
   });
 
   it("referenceOptions offers an email action's real output fields", () => {
-    const refs = referenceOptions(flow(), "end-price");
+    const refs = referenceOptions(flow(), "end-price", CATALOG, connectorOf);
     expect(refs).toContain("{{reply-price.message_id}}");
     expect(refs).toContain("{{reply-price.thread_id}}");
     expect(refs).not.toContain("{{reply-price.id}}");
@@ -103,8 +131,14 @@ describe("graph helpers", () => {
   it("referenceOptions offers nothing for an action whose skill is not chosen", () => {
     const f = flow();
     f.nodes.find((n) => n.id === "reply-price").config.skill = "";
-    const refs = referenceOptions(f, "end-price");
+    const refs = referenceOptions(f, "end-price", CATALOG, connectorOf);
     expect(refs.some((r) => r.includes("reply-price"))).toBe(false);
+  });
+
+  it("referenceOptions offers nothing without a catalog", () => {
+    expect(referenceOptions(flow(), "reply-price")).toEqual([
+      "{{cond-price.matched}}",
+    ]);
   });
 
   it("highlightRun marks visited ids and the failed id", () => {

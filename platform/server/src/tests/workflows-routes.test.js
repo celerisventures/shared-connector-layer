@@ -5,6 +5,7 @@ import request from "supertest";
 import { createApp } from "../app.js";
 import { assertTestDatabase } from "../config.js";
 import { createConnectorClient } from "../connector/client.js";
+import { resetCatalogCache } from "../connector/catalog.js";
 import { ConnectionOwner } from "../models/ConnectionOwner.js";
 import { Flow } from "../models/Flow.js";
 import { Run } from "../models/Run.js";
@@ -14,15 +15,16 @@ import { User } from "../models/User.js";
 import { TEMPLATES } from "../workflows/templates.js";
 import { validateFlow } from "../workflows/validate.js";
 import { startStubService } from "./stubService.js";
+import { CATALOG_FIXTURE } from "./catalogFixture.js";
 
 const TEST_URI = "mongodb://127.0.0.1:27017/connector_platform_test";
 const SECRET = "workflows-test-secret";
 const TEMPLATE = TEMPLATES[0];
 const EMAIL = {
-  from: "meera@example.com",
+  id: "FAKE-M3",
+  sender: "meera@example.com",
   subject: "How much is the pro plan? price",
-  body: "Hello",
-  messageId: "FAKE-M3",
+  text: "Hello",
 };
 
 function platform(agent) {
@@ -53,6 +55,7 @@ describe("workflows API", () => {
   });
 
   beforeEach(async () => {
+    resetCatalogCache();
     await Promise.all([
       User.deleteMany({}),
       Session.deleteMany({}),
@@ -88,10 +91,16 @@ describe("workflows API", () => {
                 },
               }
             : { payload: { ok: true, data: { connections: store.connections } } },
+        // Gmail as the service really describes it, with this test's auth mode.
         "GET /v1/connectors": () => ({
           payload: {
             ok: true,
-            data: { connectors: [{ id: "gmail", type: "email", auth: connectorAuth }] },
+            data: {
+              connectors: CATALOG_FIXTURE.connectors
+                .filter((c) => c.id === "gmail")
+                .map((c) => ({ ...c, auth: connectorAuth })),
+              types: CATALOG_FIXTURE.types,
+            },
           },
         }),
         "*": (entry) => {
@@ -304,7 +313,7 @@ describe("workflows API", () => {
     const { alice } = await boot();
     const flow = await createFlow(alice.agent);
     const res = await platform(alice.agent.post(`/api/flows/${flow.id}/runs`)).send({
-      triggerData: { ...EMAIL, subject: "Hello", body: "Nice weather" },
+      triggerData: { ...EMAIL, subject: "Hello", text: "Nice weather" },
     });
     assert.equal(res.body.data.run.status, "done");
     assert.equal(res.body.data.steps.at(-1).nodeId, "end-other");

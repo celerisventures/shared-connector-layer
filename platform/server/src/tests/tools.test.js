@@ -5,7 +5,10 @@ import request from "supertest";
 import { createApp } from "../app.js";
 import { assertTestDatabase } from "../config.js";
 import { createConnectorClient } from "../connector/client.js";
-import { ALLOWED_ACTIONS, TOOL_META } from "../connector/policy.js";
+import { resetCatalogCache } from "../connector/catalog.js";
+import { indexCatalog } from "../connector/catalog.js";
+import { TOOL_META, isActionEnabled } from "../connector/policy.js";
+import { CATALOG_FIXTURE } from "./catalogFixture.js";
 import { User } from "../models/User.js";
 import { Session } from "../models/Session.js";
 import { startStubService } from "./stubService.js";
@@ -18,20 +21,28 @@ function platform(agent) {
 }
 
 describe("whatsapp catalog allow list", () => {
-  it("enables message.send and media.get", () => {
-    const send = ALLOWED_ACTIONS.whatsapp["message.send"];
-    const media = ALLOWED_ACTIONS.whatsapp["media.get"];
+  it("enables message.send and media.get, with the fields the service states", () => {
     assert.equal(TOOL_META.whatsapp.name, "WhatsApp");
     assert.equal(TOOL_META.whatsapp.kind, "messaging");
+    assert.ok(isActionEnabled("whatsapp", "message.send"));
+    assert.ok(isActionEnabled("whatsapp", "media.get"));
+
+    const catalog = indexCatalog(CATALOG_FIXTURE);
+    const send = catalog.action("whatsapp", "message.send");
+    const media = catalog.action("whatsapp", "media.get");
     assert.equal(send.writes, true);
-    assert.deepEqual(send.fields, [
-      { name: "to", type: "text", required: true },
-      { name: "text", type: "longtext", required: true },
-    ]);
+    assert.deepEqual(
+      send.fields.map(({ name, type, required }) => ({ name, type, required })),
+      [
+        { name: "to", type: "text", required: true },
+        { name: "text", type: "longtext", required: true },
+      ],
+    );
     assert.equal(media.writes, false);
-    assert.deepEqual(media.fields, [
-      { name: "mediaId", type: "text", required: true },
-    ]);
+    assert.deepEqual(
+      media.fields.map(({ name, type, required }) => ({ name, type, required })),
+      [{ name: "mediaId", type: "text", required: true }],
+    );
   });
 });
 
@@ -45,6 +56,7 @@ describe("/api/tools", () => {
   });
 
   beforeEach(async () => {
+    resetCatalogCache();
     await Promise.all([User.deleteMany({}), Session.deleteMany({})]);
     if (stub) {
       await stub.close();
@@ -96,9 +108,22 @@ describe("/api/tools", () => {
                 auth: "fake",
                 passthrough: false,
                 actions: [
-                  { name: "channel.list", required: [], writes: false },
-                  { name: "message.send", required: ["target", "text"], writes: true },
-                  { name: "channel.watch", required: ["channelId"], writes: false },
+                  { name: "channel.list", required: [], writes: false, input: [] },
+                  {
+                    name: "message.send",
+                    required: ["target", "text"],
+                    writes: true,
+                    input: [
+                      { name: "target", type: "text", required: true },
+                      { name: "text", type: "longtext", required: true },
+                    ],
+                  },
+                  {
+                    name: "channel.watch",
+                    required: ["channelId"],
+                    writes: false,
+                    input: [{ name: "channelId", type: "text", required: true }],
+                  },
                 ],
               },
               {
@@ -106,7 +131,12 @@ describe("/api/tools", () => {
                 type: "other",
                 auth: "oauth",
                 actions: [
-                  { name: "weird.action", required: ["x"], writes: false },
+                  {
+                    name: "weird.action",
+                    required: ["x"],
+                    writes: false,
+                    input: [{ name: "x", type: "text", required: true }],
+                  },
                 ],
               },
             ],
@@ -148,7 +178,7 @@ describe("/api/tools", () => {
                 type: "chat",
                 auth: "oauth",
                 actions: [
-                  { name: "channel.list", required: [], writes: false },
+                  { name: "channel.list", required: [], writes: false, input: [] },
                 ],
               },
             ],

@@ -10,7 +10,7 @@ import {
 describe("workflow references", () => {
   it("resolves a plain reference", () => {
     assert.equal(
-      resolveTemplate("Hi {{trigger.from}}", { trigger: { from: "a@b.c" } }),
+      resolveTemplate("Hi {{trigger.sender}}", { trigger: { sender: "a@b.c" } }),
       "Hi a@b.c",
     );
   });
@@ -44,8 +44,8 @@ describe("workflow references", () => {
   });
 
   it("substituted text is not expanded again", () => {
-    const state = { trigger: { subject: "{{trigger.body}}", body: "SECRET" } };
-    assert.equal(resolveTemplate("{{trigger.subject}}", state), "{{trigger.body}}");
+    const state = { trigger: { subject: "{{trigger.text}}", text: "SECRET" } };
+    assert.equal(resolveTemplate("{{trigger.subject}}", state), "{{trigger.text}}");
   });
 
   it("findRefs lists every reference", () => {
@@ -57,8 +57,8 @@ describe("workflow references", () => {
 
   it("resolveDeep walks objects and arrays and leaves numbers alone", () => {
     const out = resolveDeep(
-      { a: "{{trigger.from}}", b: ["x {{trigger.from}}", 5], c: { d: 7 } },
-      { trigger: { from: "z" } },
+      { a: "{{trigger.sender}}", b: ["x {{trigger.sender}}", 5], c: { d: 7 } },
+      { trigger: { sender: "z" } },
     );
     assert.deepEqual(out, { a: "z", b: ["x z", 5], c: { d: 7 } });
   });

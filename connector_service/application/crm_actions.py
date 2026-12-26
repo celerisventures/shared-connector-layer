@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from connector_service.application import fields as f
 from connector_service.application import payload as read
 from connector_service.application.actions import register_action
 from connector_service.core.errors import ConnectorError
@@ -39,8 +40,28 @@ async def list_deals(crm: CRMService, credential, payload: dict):
 
 
 for _connector in ("hubspot", "salesforce"):
-    register_action(_connector, "contact.list", list_contacts, required=[], writes=False)
-    register_action(_connector, "contact.get", get_contact, required=["contactId"], writes=False)
-    register_action(_connector, "contact.search", search_contacts, required=[], writes=False)
-    register_action(_connector, "company.list", list_companies, required=[], writes=False)
-    register_action(_connector, "deal.list", list_deals, required=[], writes=False)
+    register_action(
+        _connector, "contact.list", list_contacts, writes=False,
+        returns="ContactPage", fields=[f.page_token(), f.limit()],
+    )
+    register_action(
+        _connector, "contact.get", get_contact, writes=False,
+        returns="Contact", fields=[f.text("contactId", required=True)],
+    )
+    register_action(
+        _connector, "contact.search", search_contacts, writes=False,
+        returns="ContactPage",
+        fields=[
+            f.text("email", note="Give an email address or a name"),
+            f.text("name"),
+            f.page_token(),
+        ],
+    )
+    register_action(
+        _connector, "company.list", list_companies, writes=False,
+        returns="CompanyPage", fields=[f.page_token(), f.limit()],
+    )
+    register_action(
+        _connector, "deal.list", list_deals, writes=False,
+        returns="DealPage", fields=[f.text("stage"), f.page_token()],
+    )

@@ -1,12 +1,9 @@
-// Same four names as the server's TRIGGER_FIELDS (platform/server/src/workflows/validate.js).
-export const TRIGGER_FIELDS = ["from", "subject", "body", "messageId"];
-
-// What a skill hands back, as the connector service replies (checked against the fake
-// Gmail adapter: message_id, thread_id, sent_at). Unknown skills offer none.
-const ACTION_OUTPUTS = {
-  "email.send": ["message_id", "thread_id", "sent_at"],
-  "email.reply": ["message_id", "thread_id", "sent_at"],
-};
+/**
+ * The fields a node offers come from the catalog `GET /api/node-types`
+ * returns, which the Connector Service derives from what it actually sends.
+ * Nothing is listed here: a connector gaining a field needs no change in the
+ * client.
+ */
 
 const DEFAULT_NAMES = {
   trigger: "New email",
@@ -21,7 +18,7 @@ function defaultConfig(type) {
       return { source: "email" };
     case "condition":
       return {
-        field: "{{trigger.subject}} {{trigger.body}}",
+        field: "{{trigger.subject}} {{trigger.text}}",
         operator: "contains",
         value: "",
       };
@@ -101,18 +98,48 @@ function ancestors(flow, nodeId) {
   return seen;
 }
 
-/** `{{node.field}}` strings a node may use: only nodes that run before it. */
-export function referenceOptions(flow, nodeId) {
+/** The field names of a catalog type, following `output.ref`. */
+function fieldsOfOutput(catalog, output) {
+  const inner = output?.of ?? output;
+  const described = inner?.ref ? catalog?.types?.[inner.ref] : null;
+  return described ? Object.keys(described.fields) : [];
+}
+
+/** The fields a trigger of this source hands on. */
+export function triggerFieldsOf(catalog, source = "email") {
+  const trigger = (catalog?.triggers || []).find((t) => t.source === source);
+  return trigger?.fields ?? [];
+}
+
+/** The fields one action's result has, for a connection of this connector. */
+export function actionFieldsOf(catalog, connector, skill) {
+  const output = catalog?.actions?.[connector]?.[skill]?.output;
+  return fieldsOfOutput(catalog, output);
+}
+
+/**
+ * `{{node.field}}` strings a node may use: only nodes that run before it.
+ *
+ * `catalog` is what `GET /api/node-types` returned. `connectorOf` maps a
+ * connection id to its connector, since the same skill on two connectors can
+ * return different shapes. Without a catalog the list is empty rather than
+ * wrong.
+ */
+export function referenceOptions(flow, nodeId, catalog = null, connectorOf = () => null) {
   const out = [];
+  const before = ancestors(flow, nodeId);
   for (const node of flow.nodes || []) {
-    if (!ancestors(flow, nodeId).has(node.id)) continue;
+    if (!before.has(node.id)) continue;
     if (node.type === "trigger") {
-      for (const f of TRIGGER_FIELDS) out.push(`{{${node.id}.${f}}}`);
+      for (const f of triggerFieldsOf(catalog, node.config?.source)) {
+        out.push(`{{${node.id}.${f}}}`);
+      }
     } else if (node.type === "condition") {
       out.push(`{{${node.id}.matched}}`);
     } else if (node.type === "action") {
-      for (const field of ACTION_OUTPUTS[node.config?.skill] ?? []) {
-        out.push(`{{${node.id}.${field}}}`);
+      const connector = connectorOf(node.config?.connectionId);
+      for (const f of actionFieldsOf(catalog, connector, node.config?.skill)) {
+        out.push(`{{${node.id}.${f}}}`);
       }
     }
   }

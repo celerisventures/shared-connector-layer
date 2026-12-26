@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireUser } from "../auth/session.js";
+import { loadCatalog } from "../connector/catalog.js";
 import { mergeCatalogWithAllowList } from "../connector/policy.js";
 import { sendOk } from "../respond.js";
 
@@ -8,9 +9,8 @@ export function createToolsRouter({ callService }) {
 
   router.get("/", requireUser, async (_req, res, next) => {
     try {
-      const data = await callService("GET", "/v1/connectors");
-      const merged = mergeCatalogWithAllowList(data.connectors || []);
-      return sendOk(res, merged);
+      const catalog = await loadCatalog(callService);
+      return sendOk(res, mergeCatalogWithAllowList(catalog));
     } catch (err) {
       next(err);
     }

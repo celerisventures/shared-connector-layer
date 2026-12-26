@@ -2,7 +2,8 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import { requireUser } from "../auth/session.js";
 import { getOwned } from "../connector/ownership.js";
-import { ALLOWED_ACTIONS, getAllowedAction } from "../connector/policy.js";
+import { loadCatalog } from "../connector/catalog.js";
+import { ENABLED_ACTIONS, getAllowedAction } from "../connector/policy.js";
 import { pickAllowedFields, stripHtmlKeys } from "../connector/sanitize.js";
 import { Flow } from "../models/Flow.js";
 import { Run } from "../models/Run.js";
@@ -11,6 +12,7 @@ import { ApiError, sendOk } from "../respond.js";
 import { runFlow } from "../workflows/engine.js";
 import { NODE_TYPES } from "../workflows/nodeTypes.js";
 import { TEMPLATES } from "../workflows/templates.js";
+import { sourceOf, triggerFields, TRIGGER_SOURCES } from "../workflows/triggers.js";
 import { validateFlow } from "../workflows/validate.js";
 
 const notFound = () => new ApiError("NOT_FOUND", "Not found", 404, false);
@@ -85,6 +87,17 @@ function assertValid(flow, opts) {
   if (problems.length) throw invalid(problems.join("; "));
 }
 
+/** `assertValid`, with the trigger's fields taken from the service catalog. */
+async function assertValidWithCatalog(flow, callService, opts = {}) {
+  let fields = null;
+  try {
+    fields = triggerFields(await loadCatalog(callService), sourceOf(flow));
+  } catch {
+    // The catalog is not reachable: check everything else rather than nothing.
+  }
+  assertValid(flow, { ...opts, triggerFields: fields });
+}
+
 function coerce(field, value) {
   if (value === undefined) return value;
   if (field.type === "list") {
@@ -102,7 +115,8 @@ function coerce(field, value) {
 function makeRunAction(userId, callService) {
   return async function runAction({ connectionId, skill, payload, idempotencyKey }) {
     const owned = await getOwned(userId, connectionId, callService);
-    const allowed = getAllowedAction(owned.connector, skill);
+    const catalog = await loadCatalog(callService);
+    const allowed = getAllowedAction(catalog, owned.connector, skill);
     if (!allowed) {
       throw new ApiError("ACTION_NOT_ALLOWED", "Action not allowed", 403, false);
     }
@@ -124,12 +138,13 @@ function makeRunAction(userId, callService) {
 
 /** True when a write skill in this flow would go through a real (non-fake) connection. */
 async function wouldSendForReal(userId, flow, callService) {
+  const catalog = await loadCatalog(callService);
   const connectors = new Set();
   for (const node of flow.nodes) {
     if (node.type !== "action") continue;
     try {
       const owned = await getOwned(userId, node.config.connectionId, callService);
-      if (getAllowedAction(owned.connector, node.config.skill)?.writes) {
+      if (getAllowedAction(catalog, owned.connector, node.config.skill)?.writes) {
         connectors.add(owned.connector);
       }
     } catch (err) {
@@ -139,18 +154,28 @@ async function wouldSendForReal(userId, flow, callService) {
     }
   }
   if (connectors.size === 0) return false;
-  const catalog = await callService("GET", "/v1/connectors");
-  const list = Array.isArray(catalog.connectors) ? catalog.connectors : [];
-  return [...connectors].some((id) => list.find((c) => c.id === id)?.auth !== "fake");
+  // "fake" is per connector in the catalog already read above.
+  return [...connectors].some((id) => catalog.connectors.get(id)?.auth !== "fake");
 }
 
-function validTriggerData(data) {
+/**
+ * What a run starts from: the fields of the trigger's event type, as the
+ * catalog gives them. `REQUIRED_TRIGGER_FIELDS` are the few a run cannot do
+ * without; the rest are carried through when given, so a flow can refer to
+ * any field the connector actually sends.
+ */
+const REQUIRED_TRIGGER_FIELDS = ["id", "sender", "subject", "text"];
+
+function validTriggerData(data, allowed) {
   const out = {};
-  for (const key of ["from", "subject", "body", "messageId"]) {
+  for (const key of REQUIRED_TRIGGER_FIELDS) {
     if (typeof data?.[key] !== "string" || data[key].trim() === "") {
       throw invalid(`triggerData.${key} is required`);
     }
     out[key] = data[key];
+  }
+  for (const key of allowed ?? []) {
+    if (!(key in out) && data?.[key] !== undefined) out[key] = data[key];
   }
   return out;
 }
@@ -165,15 +190,47 @@ export function createFlowsRouter(_config, { callService }) {
     return doc;
   }
 
-  router.get("/node-types", requireUser, (_req, res) => {
-    sendOk(res, {
-      nodeTypes: Object.values(NODE_TYPES).map(({ type, label, configSchema }) => ({
-        type,
-        label,
-        configSchema,
-      })),
-      actions: ALLOWED_ACTIONS,
-    });
+  router.get("/node-types", requireUser, async (_req, res, next) => {
+    try {
+      const catalog = await loadCatalog(callService);
+      // Per connector: the actions Bridge offers, with the inputs to build the
+      // form and the result type so a later node can refer to its fields.
+      const actions = {};
+      for (const [connector, names] of Object.entries(ENABLED_ACTIONS)) {
+        const offered = {};
+        for (const name of names) {
+          const described = getAllowedAction(catalog, connector, name);
+          if (described) {
+            offered[name] = {
+              writes: described.writes,
+              fields: described.fields,
+              output: described.output,
+            };
+          }
+        }
+        if (Object.keys(offered).length) actions[connector] = offered;
+      }
+
+      sendOk(res, {
+        nodeTypes: Object.values(NODE_TYPES).map(({ type, label, configSchema }) => ({
+          type,
+          label,
+          configSchema,
+        })),
+        actions,
+        // Every result type the offered actions return, so `{{node.field}}`
+        // can be offered without another request.
+        types: catalog.types,
+        triggers: Object.entries(TRIGGER_SOURCES).map(([source, { type, label }]) => ({
+          source,
+          label,
+          type,
+          fields: triggerFields(catalog, source) ?? [],
+        })),
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.get("/flow-templates", requireUser, (_req, res) => {
@@ -209,7 +266,7 @@ export function createFlowsRouter(_config, { callService }) {
       } else {
         data = cleanFlowBody(req.body);
       }
-      assertValid(data);
+      await assertValidWithCatalog(data, callService);
       const doc = await Flow.create({ ...data, ownerUserId: req.user.id });
       sendOk(res, { flow: plainFlow(doc) }, 201);
     } catch (err) {
@@ -229,7 +286,7 @@ export function createFlowsRouter(_config, { callService }) {
     try {
       const doc = await ownedFlow(req);
       const data = cleanFlowBody(req.body);
-      assertValid(data);
+      await assertValidWithCatalog(data, callService);
       doc.name = data.name;
       doc.nodes = data.nodes;
       doc.edges = data.edges;
@@ -259,8 +316,14 @@ export function createFlowsRouter(_config, { callService }) {
     try {
       const doc = await ownedFlow(req);
       const flow = plainFlow(doc);
-      const triggerData = validTriggerData(req.body?.triggerData);
-      assertValid(flow, { forRun: true });
+      let known = null;
+      try {
+        known = triggerFields(await loadCatalog(callService), sourceOf(flow));
+      } catch {
+        // The catalog is not reachable: the required fields are still checked.
+      }
+      const triggerData = validTriggerData(req.body?.triggerData, known);
+      await assertValidWithCatalog(flow, callService, { forRun: true });
 
       if (
         req.body?.confirmRealSend !== true &&

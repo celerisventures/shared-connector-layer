@@ -28,9 +28,20 @@ def test_the_catalog_lists_what_works_with_real_adapters():
     assert list(listed) == ["slack"]
     slack = listed["slack"]
     assert (slack["type"], slack["auth"], slack["passthrough"]) == ("chat", "oauth", True)
-    assert {"name": "message.send", "required": ["target", "text"], "writes": True} in slack[
-        "actions"
+    send = next(a for a in slack["actions"] if a["name"] == "message.send")
+    assert (send["required"], send["writes"]) == (["target", "text"], True)
+    # The inputs the caller fills in, and the result, so a form or a tool
+    # definition can be built without a second list to keep in step.
+    assert send["input"] == [
+        {
+            "name": "target",
+            "type": "text",
+            "required": True,
+            "note": "Channel id or name, or a user id",
+        },
+        {"name": "text", "type": "longtext", "required": True},
     ]
+    assert send["output"] == {"type": "object", "ref": "SentMessage"}
     assert [a["name"] for a in slack["actions"]] == [
         "message.send",
         "channel.list",

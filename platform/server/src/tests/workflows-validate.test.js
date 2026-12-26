@@ -17,7 +17,7 @@ function ok() {
         config: {
           connectionId: "conn_1",
           skill: "email.reply",
-          fields: { messageId: "{{trigger.messageId}}", text: "Hi {{trigger.from}}" },
+          fields: { messageId: "{{trigger.id}}", text: "Hi {{trigger.sender}}" },
         },
       },
       { id: "end-yes", type: "end", config: { result: "sent" } },
@@ -32,8 +32,24 @@ function ok() {
   };
 }
 
+// The trigger fields the Connector Service states for an email trigger
+// (EmailMessage). The validator is given them rather than holding a list.
+const TRIGGER_FIELDS = [
+  "id",
+  "thread_id",
+  "sender",
+  "to",
+  "subject",
+  "received_at",
+  "unread",
+  "text",
+  "html",
+  "cc",
+  "attachments",
+];
+
 function problems(flow, opts) {
-  return validateFlow(flow, opts).join(" | ");
+  return validateFlow(flow, { triggerFields: TRIGGER_FIELDS, ...opts }).join(" | ");
 }
 
 describe("validateFlow", () => {
@@ -159,7 +175,7 @@ describe("validateFlow", () => {
 
   it("a connection or skill cannot be a reference", () => {
     const a = ok();
-    a.nodes[2].config.connectionId = "{{trigger.messageId}}";
+    a.nodes[2].config.connectionId = "{{trigger.id}}";
     assert.match(problems(a), /connection must be chosen, not a reference/);
     const b = ok();
     b.nodes[2].config.skill = "{{trigger.subject}}";
@@ -170,8 +186,8 @@ describe("validateFlow", () => {
     for (const text of [
       "Hi {{trigger}}",
       "Hi {{ trigger . from }}",
-      "Hi {{trigger.from}",
-      "Hi {trigger.from}}",
+      "Hi {{trigger.sender}",
+      "Hi {trigger.sender}}",
       "{{reply-price.message-id}}",
     ]) {
       const flow = ok();
@@ -182,7 +198,7 @@ describe("validateFlow", () => {
 
   it("single braces and valid references are fine", () => {
     const flow = ok();
-    flow.nodes[2].config.fields.text = "Use {curly} braces, then {{trigger.from}}";
+    flow.nodes[2].config.fields.text = "Use {curly} braces, then {{trigger.sender}}";
     assert.deepEqual(validateFlow(flow), []);
   });
 

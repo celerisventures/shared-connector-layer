@@ -1,182 +1,57 @@
-const f = (name, type, required = false) => ({ name, type, required });
+/**
+ * Which connector actions Celeris Bridge offers, and what each tool is called.
+ *
+ * This file decides what is *on*. It does not describe what an action takes or
+ * returns: the Connector Service states that in its catalog (`catalog.js`),
+ * derived from the shapes it actually sends. Keeping a second description here
+ * is what let the two drift apart.
+ *
+ * To offer a new action, add its name below. It then appears with the inputs
+ * and the result the service declares, so nothing else needs editing.
+ */
 
-function crmActions() {
-  return {
-    "contact.list": {
-      writes: false,
-      fields: [f("pageToken", "text"), f("limit", "number")],
-    },
-    "contact.get": {
-      writes: false,
-      fields: [f("contactId", "text", true)],
-    },
-    "contact.search": {
-      writes: false,
-      fields: [f("email", "text"), f("name", "text"), f("pageToken", "text")],
-    },
-    "company.list": {
-      writes: false,
-      fields: [f("pageToken", "text"), f("limit", "number")],
-    },
-    "deal.list": {
-      writes: false,
-      fields: [f("stage", "text"), f("pageToken", "text")],
-    },
-  };
-}
-
-function emailActions() {
-  return {
-    "email.list": {
-      writes: false,
-      fields: [
-        f("sender", "text"),
-        f("subject", "text"),
-        f("unread", "boolean"),
-        f("after", "datetime"),
-        f("before", "datetime"),
-        f("pageToken", "text"),
-        f("limit", "number"),
-      ],
-    },
-    "email.get": {
-      writes: false,
-      fields: [f("messageId", "text", true)],
-    },
-    "email.send": {
-      writes: true,
-      fields: [
-        f("to", "list", true),
-        f("subject", "text", true),
-        f("text", "longtext", true),
-        f("cc", "list"),
-        f("bcc", "list"),
-      ],
-    },
-    "email.reply": {
-      writes: true,
-      fields: [
-        f("messageId", "text", true),
-        f("text", "longtext", true),
-        f("replyAll", "boolean"),
-      ],
-    },
-    "email.listNew": {
-      writes: false,
-      fields: [f("cursor", "text"), f("pageToken", "text")],
-    },
-  };
-}
-
-/** Allow list: connector → action → { writes, fields }. */
-export const ALLOWED_ACTIONS = {
-  // Connect only: no actions from Bridge yet.
-  teams: {},
-  jira: {},
-  slack: {
-    "channel.list": {
-      writes: false,
-      fields: [f("pageToken", "text"), f("limit", "number")],
-    },
-    "user.findByEmail": {
-      writes: false,
-      fields: [f("email", "text", true)],
-    },
-    "message.send": {
-      writes: true,
-      fields: [f("target", "text", true), f("text", "longtext", true)],
-    },
-  },
-  hubspot: crmActions(),
-  salesforce: crmActions(),
-  gmail: emailActions(),
-  outlook: emailActions(),
-  gcalendar: {
-    "calendar.listCalendars": { writes: false, fields: [] },
-    "calendar.listEvents": {
-      writes: false,
-      fields: [
-        f("calendarId", "text"),
-        f("after", "datetime"),
-        f("before", "datetime"),
-        f("query", "text"),
-        f("pageToken", "text"),
-        f("limit", "number"),
-      ],
-    },
-    "calendar.getEvent": {
-      writes: false,
-      fields: [f("eventId", "text", true), f("calendarId", "text")],
-    },
-    "calendar.createEvent": {
-      writes: true,
-      fields: [
-        f("title", "text", true),
-        f("startAt", "datetime", true),
-        f("endAt", "datetime", true),
-        f("description", "longtext"),
-        f("location", "text"),
-        f("allDay", "boolean"),
-        f("attendees", "list"),
-        f("calendarId", "text"),
-      ],
-    },
-    "calendar.updateEvent": {
-      writes: true,
-      fields: [
-        f("eventId", "text", true),
-        f("title", "text", true),
-        f("startAt", "datetime", true),
-        f("endAt", "datetime", true),
-        f("description", "longtext"),
-        f("location", "text"),
-        f("allDay", "boolean"),
-        f("attendees", "list"),
-        f("calendarId", "text"),
-      ],
-    },
-    "calendar.cancelEvent": {
-      writes: true,
-      fields: [f("eventId", "text", true), f("calendarId", "text")],
-    },
-  },
-  gdrive: {
-    "drive.list": {
-      writes: false,
-      fields: [f("pageToken", "text"), f("limit", "number"), f("query", "text")],
-    },
-    "drive.get": {
-      writes: false,
-      fields: [f("fileId", "text", true)],
-    },
-    "drive.download": {
-      writes: false,
-      fields: [f("fileId", "text", true)],
-    },
-    "drive.upload": {
-      writes: true,
-      fields: [
-        f("name", "text", true),
-        f("mimeType", "text", true),
-        f("contentBase64", "file", true),
-        f("parentId", "text"),
-      ],
-    },
-    "drive.delete": {
-      writes: true,
-      fields: [f("fileId", "text", true)],
-    },
-  },
-  whatsapp: {
-    "message.send": {
-      writes: true,
-      fields: [f("to", "text", true), f("text", "longtext", true)],
-    },
-    "media.get": {
-      writes: false,
-      fields: [f("mediaId", "text", true)],
-    },
-  },
+/** Connector → the action names Bridge offers. */
+export const ENABLED_ACTIONS = {
+  slack: ["channel.list", "user.findByEmail", "message.send"],
+  teams: [
+    "channel.list",
+    "user.findByEmail",
+    "message.send",
+    "channel.watch",
+    "channel.unwatch",
+    "channel.watched",
+  ],
+  gmail: ["email.list", "email.get", "email.send", "email.reply", "email.listNew"],
+  outlook: ["email.list", "email.get", "email.send", "email.reply", "email.listNew"],
+  hubspot: ["contact.list", "contact.get", "contact.search", "company.list", "deal.list"],
+  salesforce: ["contact.list", "contact.get", "contact.search", "company.list", "deal.list"],
+  gcalendar: [
+    "calendar.listCalendars",
+    "calendar.listEvents",
+    "calendar.getEvent",
+    "calendar.createEvent",
+    "calendar.updateEvent",
+    "calendar.cancelEvent",
+  ],
+  gdrive: ["drive.list", "drive.get", "drive.download", "drive.upload", "drive.delete"],
+  jira: [
+    "project.list",
+    "issueType.list",
+    "issue.search",
+    "issue.get",
+    "issue.create",
+    "issue.update",
+    "issue.transitions",
+    "issue.transition",
+    "comment.add",
+    "comment.list",
+    "user.search",
+    "user.findByEmail",
+    "project.watch",
+    "project.unwatch",
+    "project.watched",
+  ],
+  whatsapp: ["message.send", "media.get"],
 };
 
 export const TOOL_META = {
@@ -192,69 +67,55 @@ export const TOOL_META = {
   whatsapp: { name: "WhatsApp", kind: "messaging" },
 };
 
-export function isActionAllowed(connector, action) {
-  return Boolean(ALLOWED_ACTIONS[connector]?.[action]);
-}
-
-export function getAllowedAction(connector, action) {
-  return ALLOWED_ACTIONS[connector]?.[action] || null;
+export function isActionEnabled(connector, action) {
+  return Boolean(ENABLED_ACTIONS[connector]?.includes(action));
 }
 
 /**
- * Merge Connector Service catalog with the allow list.
- * Unknown catalog actions → enabled:false. Unknown connectors still appear.
+ * An enabled action, as the service describes it: `{ name, writes, fields,
+ * output }`. Null when Bridge does not offer it, or the service does not have
+ * it. `catalog` comes from `loadCatalog`.
  */
-export function mergeCatalogWithAllowList(connectors) {
-  const list = Array.isArray(connectors) ? connectors : [];
-  const mode = list.some((c) => c.auth === "fake") ? "fake" : "live";
+export function getAllowedAction(catalog, connector, action) {
+  if (!isActionEnabled(connector, action)) return null;
+  const described = catalog?.action(connector, action);
+  if (!described) return null;
+  // An action whose inputs the service has not described would let an
+  // unchecked payload through `pickAllowedFields`, so it is not offered.
+  if (described.fields === null) return null;
+  return described;
+}
 
-  const tools = list.map((connector) => {
-    const id = connector.id;
-    const meta = TOOL_META[id] || {
-      name: id,
-      kind: connector.type || "unknown",
-    };
-    const allowed = ALLOWED_ACTIONS[id] || {};
-    const catalogActions = Array.isArray(connector.actions)
-      ? connector.actions
-      : [];
-    const names = new Set([
-      ...catalogActions.map((a) => a.name),
-      ...Object.keys(allowed),
-    ]);
+/**
+ * Bridge's view of the tools: the service's catalog, with the actions this
+ * file does not offer marked `enabled: false` rather than hidden, so the
+ * Credentials and Connected Apps pages can still show what exists.
+ */
+export function mergeCatalogWithAllowList(catalog) {
+  const tools = [];
+  for (const [id, connector] of catalog.connectors) {
+    const meta = TOOL_META[id] ?? { name: id, kind: connector.kind ?? "unknown" };
+    const enabled = ENABLED_ACTIONS[id] ?? [];
+    const names = new Set([...connector.actions.keys(), ...enabled]);
 
-    const actions = [...names].map((name) => {
-      const fromAllow = allowed[name];
-      if (fromAllow) {
-        return {
-          name,
-          writes: Boolean(fromAllow.writes),
-          enabled: true,
-          fields: fromAllow.fields.map((field) => ({ ...field })),
-        };
-      }
-      const fromCat = catalogActions.find((a) => a.name === name);
-      return {
-        name,
-        writes: Boolean(fromCat?.writes),
-        enabled: false,
-        fields: (fromCat?.required || []).map((fieldName) => ({
-          name: fieldName,
-          type: "text",
-          required: true,
-        })),
-      };
-    });
-
-    return {
+    tools.push({
       id,
       name: meta.name,
       kind: meta.kind,
       auth: connector.auth,
       available: true,
-      actions,
-    };
-  });
-
-  return { mode, tools };
+      actions: [...names].map((name) => {
+        const described = connector.actions.get(name);
+        return {
+          name,
+          writes: Boolean(described?.writes),
+          // Offered only when Bridge allows it and the service describes it.
+          enabled: Boolean(described) && isActionEnabled(id, name) && described.fields !== null,
+          fields: described?.fields ?? [],
+          output: described?.output ?? null,
+        };
+      }),
+    });
+  }
+  return { mode: catalog.mode, tools };
 }

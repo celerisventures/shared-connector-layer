@@ -1,7 +1,6 @@
 import { NODE_ID_RE, findRefs, stripRefs } from "./refs.js";
 
 export const NODE_TYPE_NAMES = ["trigger", "condition", "action", "end"];
-export const TRIGGER_FIELDS = ["from", "subject", "body", "messageId"];
 export const CONDITION_OPERATORS = ["contains", "not contains", "equals"];
 const MAX_NODES = 50;
 const MAX_EDGES = 2 * MAX_NODES;
@@ -53,8 +52,15 @@ function ancestorsOf(id, incoming) {
   return seen;
 }
 
-/** Problems with a flow, as readable messages. `[]` means valid. */
-export function validateFlow(flow, { forRun = false } = {}) {
+/**
+ * Problems with a flow, as readable messages. `[]` means valid.
+ *
+ * `triggerFields` are the names `{{trigger.…}}` may use, from the Connector
+ * Service's catalog (see `triggers.js`). Leave it out, or pass null, where
+ * they are not known: the other checks still run, and a trigger reference is
+ * then let through rather than wrongly rejected.
+ */
+export function validateFlow(flow, { forRun = false, triggerFields = null } = {}) {
   const problems = [];
   const nodes = Array.isArray(flow?.nodes) ? flow.nodes : [];
   const edges = Array.isArray(flow?.edges) ? flow.edges : [];
@@ -161,9 +167,13 @@ export function validateFlow(flow, { forRun = false } = {}) {
           );
           continue;
         }
-        if (ref.node === "trigger" && !TRIGGER_FIELDS.includes(ref.path.split(".")[0])) {
+        if (
+          ref.node === "trigger" &&
+          triggerFields &&
+          !triggerFields.includes(ref.path.split(".")[0])
+        ) {
           problems.push(
-            `Node "${node.id}": trigger has no field "${ref.path}" (use ${TRIGGER_FIELDS.join(", ")})`,
+            `Node "${node.id}": trigger has no field "${ref.path}" (use ${triggerFields.join(", ")})`,
           );
         }
       }

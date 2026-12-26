@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { createConnectorClient } from "../connector/client.js";
+import { resetCatalogCache } from "../connector/catalog.js";
 import { ApiError } from "../respond.js";
 import { startStubService } from "./stubService.js";
 

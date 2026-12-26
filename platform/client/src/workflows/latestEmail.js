@@ -18,15 +18,21 @@ function newText(text) {
     .slice(0, 20000);
 }
 
-/** The newest message not sent by `ownAddress`, or null. Items come newest first. */
+/**
+ * The newest message not sent by `ownAddress`, or null. Items come newest first.
+ *
+ * The connector's own field names are kept, so `{{trigger.sender}}` means the
+ * same thing here, in the catalog and in the adapter. Only `text` is changed:
+ * quoted earlier mail is cut off, since it would match keywords too.
+ */
 export function latestReceived(items, ownAddress) {
   const own = String(ownAddress || "").toLowerCase();
   const email = (items || []).find((m) => addressOf(m.sender) !== own);
   if (!email) return null;
   return {
-    from: email.sender || "(unknown sender)",
+    ...email,
+    sender: email.sender || "(unknown sender)",
     subject: email.subject?.trim() || "(no subject)",
-    body: newText(email.text) || "(no text)",
-    messageId: email.id,
+    text: newText(email.text) || "(no text)",
   };
 }

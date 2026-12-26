@@ -1,4 +1,4 @@
-const MATCH_TEXT = "{{trigger.subject}} {{trigger.body}}";
+const MATCH_TEXT = "{{trigger.subject}} {{trigger.text}}";
 
 /** Starting points a user can copy. The user picks the connection in each action. */
 export const TEMPLATES = [
@@ -29,7 +29,7 @@ export const TEMPLATES = [
             connectionId: "",
             skill: "email.reply",
             fields: {
-              messageId: "{{trigger.messageId}}",
+              messageId: "{{trigger.id}}",
               text: "Thanks for asking about pricing. Our team will send you the price list shortly.",
             },
           },
@@ -57,7 +57,7 @@ export const TEMPLATES = [
             connectionId: "",
             skill: "email.reply",
             fields: {
-              messageId: "{{trigger.messageId}}",
+              messageId: "{{trigger.id}}",
               text: "We're sorry to hear that. We have passed your complaint to our team and will be in touch.",
             },
           },
