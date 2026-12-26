@@ -79,3 +79,14 @@ export function requirePlatformHeader(req, _res, next) {
   }
   next();
 }
+
+/** After `requireUser`: only these roles may go on. */
+export function requireRole(...roles) {
+  return (req, _res, next) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      next(new ApiError("FORBIDDEN", "You do not have access to this", 403, false));
+      return;
+    }
+    next();
+  };
+}

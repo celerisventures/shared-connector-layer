@@ -48,6 +48,7 @@ describe("workflows API", () => {
   let store;
   let connectorAuth;
   let connectionsDown;
+  let modelReplies;
 
   before(async () => {
     assertTestDatabase(TEST_URI);
@@ -70,6 +71,7 @@ describe("workflows API", () => {
     }
     connectorAuth = "fake";
     connectionsDown = false;
+    modelReplies = [];
     store = { connections: [] };
   });
 
@@ -97,13 +99,22 @@ describe("workflows API", () => {
             ok: true,
             data: {
               connectors: CATALOG_FIXTURE.connectors
-                .filter((c) => c.id === "gmail")
-                .map((c) => ({ ...c, auth: connectorAuth })),
+                .filter((c) => c.id === "gmail" || c.id === "anthropic")
+                .map((c) => ({ ...c, auth: c.id === "gmail" ? connectorAuth : "key" })),
               types: CATALOG_FIXTURE.types,
             },
           },
         }),
         "*": (entry) => {
+          if (entry.method === "POST" && entry.path.includes("/actions/chat.complete")) {
+            const next = modelReplies.shift() ?? { text: "no more replies" };
+            return {
+              payload: {
+                ok: true,
+                data: { tool_calls: [], stop_reason: "end", model: "claude-x", usage: { input_tokens: 1, output_tokens: 1 }, text: "", ...next },
+              },
+            };
+          }
           if (entry.method === "POST" && entry.path.includes("/actions/email.reply")) {
             return {
               payload: { ok: true, data: { id: "FAKE-R1", html: "<b>x</b>" } },
@@ -151,6 +162,14 @@ describe("workflows API", () => {
         reference: alice.userId,
       },
       {
+        id: "conn_llm",
+        connector: "anthropic",
+        status: "connected",
+        account_label: "Anthropic key …abcd",
+        created_at: "2026-01-01T00:00:00.000Z",
+        reference: alice.userId,
+      },
+      {
         id: "conn_bob",
         connector: "gmail",
         status: "connected",
@@ -193,6 +212,77 @@ describe("workflows API", () => {
     assert.equal(mine.body.data.flows.length, 1);
     const theirs = await bob.agent.get("/api/flows");
     assert.deepEqual(theirs.body.data.flows, []);
+  });
+
+  it("creates from a template under a name of my choosing, and from the blank template", async () => {
+    const { alice } = await boot();
+    const named = await platform(alice.agent.post("/api/flows")).send({
+      templateId: TEMPLATE.id,
+      name: "  Sales inbox  ",
+    });
+    assert.equal(named.status, 201);
+    assert.equal(named.body.data.flow.name, "Sales inbox");
+    const blank = await platform(alice.agent.post("/api/flows")).send({ templateId: "blank" });
+    assert.equal(blank.status, 201);
+    assert.deepEqual(
+      blank.body.data.flow.nodes.map((n) => n.type),
+      [],
+    );
+  });
+
+  it("a blank flow saves with no trigger yet, but cannot run until it has one", async () => {
+    const { alice } = await boot();
+    const made = await platform(alice.agent.post("/api/flows")).send({ templateId: "blank" });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const id = made.body.data.flow.id;
+    const run = await platform(alice.agent.post(`/api/flows/${id}/runs`)).send({ triggerData: EMAIL });
+    assert.equal(run.status, 400);
+    assert.match(run.body.error.message, /exactly one trigger/);
+  });
+
+  it("a manual trigger runs without an email", async () => {
+    const { alice } = await boot();
+    const made = await platform(alice.agent.post("/api/flows")).send({
+      name: "Manual",
+      nodes: [
+        { id: "trigger", type: "trigger", name: "Run manually", config: { source: "manual" }, position: { x: 0, y: 0 } },
+        { id: "end", type: "end", name: "Done", config: { result: "ok" }, position: { x: 300, y: 0 } },
+      ],
+      edges: [{ from: "trigger", to: "end" }],
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const run = await platform(alice.agent.post(`/api/flows/${made.body.data.flow.id}/runs`)).send({});
+    assert.equal(run.status, 200, JSON.stringify(run.body));
+    assert.equal(run.body.data.run.status, "done");
+    assert.equal(run.body.data.run.result, "ok");
+  });
+
+  it("lists each flow with its size and latest run", async () => {
+    const { alice } = await boot();
+    const flow = await createFlow(alice.agent);
+    let list = (await alice.agent.get("/api/flows")).body.data.flows;
+    assert.equal(list[0].nodeCount, TEMPLATE.flow.nodes.length);
+    assert.equal(list[0].actionCount, 2);
+    assert.equal(list[0].runCount, 0);
+    assert.equal(list[0].lastRun, null);
+
+    const ran = await platform(alice.agent.post(`/api/flows/${flow.id}/runs`)).send({
+      triggerData: EMAIL,
+    });
+    assert.equal(ran.status, 200, JSON.stringify(ran.body));
+    list = (await alice.agent.get("/api/flows")).body.data.flows;
+    assert.equal(list[0].runCount, 1);
+    assert.equal(list[0].lastRun.status, ran.body.data.run.status);
+  });
+
+  it("templates come with a description and a step count", async () => {
+    const { alice } = await boot();
+    const { templates } = (await alice.agent.get("/api/flow-templates")).body.data;
+    assert.ok(templates.some((t) => t.id === "blank"));
+    for (const t of templates) {
+      assert.equal(typeof t.description, "string");
+      assert.ok(t.nodeCount >= 0);
+    }
   });
 
   it("rejects an invalid flow with 400 and keeps the old one on PUT", async () => {
@@ -309,6 +399,81 @@ describe("workflows API", () => {
     );
   });
 
+  function agentFlow(tools) {
+    return {
+      nodes: [
+        { id: "trigger", type: "trigger", config: { source: "email" } },
+        {
+          id: "agent-1",
+          type: "agent",
+          config: {
+            connectionId: "conn_llm",
+            model: "claude-x",
+            prompt: "Reply to {{trigger.sender}}: {{trigger.subject}}",
+            tools,
+            outputFields: ["category"],
+          },
+        },
+        { id: "end-1", type: "end", config: { result: "{{agent-1.category}}" } },
+      ],
+      edges: [
+        { from: "trigger", to: "agent-1" },
+        { from: "agent-1", to: "end-1" },
+      ],
+    };
+  }
+
+  it("an AI agent run: the model uses a Gmail tool, then answers", async () => {
+    const { alice } = await boot();
+    const flow = await createFlow(alice.agent, agentFlow([{ connectionId: "conn_gmail", skill: "email.reply" }]));
+    modelReplies = [
+      { tool_calls: [{ id: "c1", name: "gmail_email_reply", input: { messageId: "FAKE-M3", text: "Hi!" } }] },
+      { tool_calls: [{ id: "c2", name: "final_answer", input: { category: "pricing" } }] },
+    ];
+    const res = await platform(alice.agent.post(`/api/flows/${flow.id}/runs`)).send({ triggerData: EMAIL });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const { run, steps } = res.body.data;
+    assert.equal(run.status, "done", JSON.stringify(run.error));
+    assert.equal(run.result, "pricing");
+
+    const calls = actionRequests();
+    assert.deepEqual(calls.map((c) => c.path), [
+      "/v1/connections/conn_llm/actions/chat.complete",
+      "/v1/connections/conn_gmail/actions/email.reply",
+      "/v1/connections/conn_llm/actions/chat.complete",
+    ]);
+    const first = calls[0].json;
+    assert.equal(first.model, "claude-x");
+    assert.deepEqual(first.messages, [{ role: "user", text: `Reply to ${EMAIL.sender}: ${EMAIL.subject}` }]);
+    assert.deepEqual(first.tools.map((t) => t.name), ["gmail_email_reply", "final_answer"]);
+    assert.equal(calls[0].headers["idempotency-key"], undefined);
+    assert.equal(calls[1].headers["idempotency-key"], `${run.id}-agent-1-1-0`);
+    assert.deepEqual(calls[1].json, { messageId: "FAKE-M3", text: "Hi!" });
+    assert.equal(calls[2].json.messages.at(-1).role, "tool");
+
+    const agentStep = steps.find((s) => s.nodeId === "agent-1");
+    assert.equal(agentStep.output.toolCalls[0].tool, "Gmail: Reply to an email");
+    assert.equal(agentStep.output.toolCalls[0].output.html, undefined);
+  });
+
+  it("an AI agent with a write tool on a real account needs confirmRealSend", async () => {
+    const { alice } = await boot();
+    connectorAuth = "oauth";
+    const flow = await createFlow(alice.agent, agentFlow([{ connectionId: "conn_gmail", skill: "email.reply" }]));
+    const refused = await platform(alice.agent.post(`/api/flows/${flow.id}/runs`)).send({ triggerData: EMAIL });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.error.code, "CONFIRMATION_REQUIRED");
+    assert.equal(actionRequests().length, 0);
+  });
+
+  it("an AI agent cannot be given someone else's account as a tool", async () => {
+    const { alice } = await boot();
+    const flow = await createFlow(alice.agent, agentFlow([{ connectionId: "conn_bob", skill: "email.reply" }]));
+    const res = await platform(alice.agent.post(`/api/flows/${flow.id}/runs`)).send({ triggerData: EMAIL });
+    assert.equal(res.body.data.run.status, "failed");
+    assert.equal(actionRequests().length, 0);
+  });
+
   it("no keyword match ends at end-other with no action request", async () => {
     const { alice } = await boot();
     const flow = await createFlow(alice.agent);
@@ -409,7 +574,7 @@ describe("workflows API", () => {
     assert.equal(res.status, 200);
     assert.deepEqual(
       res.body.data.nodeTypes.map((t) => t.type).sort(),
-      ["action", "condition", "end", "trigger"],
+      ["action", "agent", "condition", "end", "trigger"],
     );
     const fields = res.body.data.actions.gmail["email.reply"].fields.map((f) => f.name);
     assert.ok(fields.includes("messageId") && fields.includes("text"));

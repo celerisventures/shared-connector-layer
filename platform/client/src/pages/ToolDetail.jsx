@@ -20,6 +20,7 @@ export default function ToolDetail() {
   const [siteAddress, setSiteAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [phoneError, setPhoneError] = useState("");
+  const [apiKey, setApiKey] = useState("");
   const [pairing, setPairing] = useState(null);
 
   async function load() {
@@ -59,6 +60,7 @@ export default function ToolDetail() {
   // What a provider needs from the person before it can sign them in.
   const asksSite = connector === "jira" && tool?.auth === "oauth";
   const asksPhone = tool?.auth === "bridge";
+  const asksKey = tool?.auth === "key";
 
   async function onConnect() {
     setError(null);
@@ -71,6 +73,13 @@ export default function ToolDetail() {
       }
       extra.phone = phone.trim();
     }
+    if (asksKey) {
+      if (!apiKey.trim()) {
+        setPhoneError("Paste your API key");
+        return;
+      }
+      extra.apiKey = apiKey.trim();
+    }
     const site = siteAddress.trim().replace(/^https?:\/\//i, "");
     if (asksSite && site) extra.siteUrl = `https://${site}`;
     setConnecting(true);
@@ -81,6 +90,7 @@ export default function ToolDetail() {
         setSelectedId(data.connectionId);
         await load();
       } else if (data.connection) {
+        setApiKey("");
         await load();
       } else if (data.connectUrl) {
         window.location.href = data.connectUrl;
@@ -181,6 +191,21 @@ export default function ToolDetail() {
               onChange={(e) => setPhone(e.target.value)}
               placeholder="Country code and number"
             />
+          </label>
+        ) : null}
+        {asksKey ? (
+          <label>
+            API key
+            <input
+              type="password"
+              autoComplete="off"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder={`Your ${tool?.name || meta.name} API key`}
+            />
+            <span className="field-help">
+              Checked with {tool?.name || meta.name}, then stored encrypted. Calls are billed to this key.
+            </span>
           </label>
         ) : null}
         {phoneError ? (

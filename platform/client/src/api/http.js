@@ -187,6 +187,46 @@ export function createHttpApi(fetchImpl = fetch) {
     getRun(id) {
       return request(`/api/runs/${encodeURIComponent(id)}`, { fetchImpl });
     },
+    blocks() {
+      return request("/api/blocks", { fetchImpl });
+    },
+    createBlock(body) {
+      return request("/api/admin/blocks", { method: "POST", body, fetchImpl });
+    },
+    updateBlock(key, body) {
+      return request(`/api/admin/blocks/${encodeURIComponent(key)}`, {
+        method: "PUT",
+        body,
+        fetchImpl,
+      });
+    },
+    resetBlock(key) {
+      return request(`/api/admin/blocks/${encodeURIComponent(key)}/reset`, {
+        method: "POST",
+        body: {},
+        fetchImpl,
+      });
+    },
+    updateProvider(id, body) {
+      return request(`/api/admin/providers/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body,
+        fetchImpl,
+      });
+    },
+    resetProvider(id) {
+      return request(`/api/admin/providers/${encodeURIComponent(id)}/reset`, {
+        method: "POST",
+        body: {},
+        fetchImpl,
+      });
+    },
+    deleteBlock(key) {
+      return request(`/api/admin/blocks/${encodeURIComponent(key)}`, {
+        method: "DELETE",
+        fetchImpl,
+      });
+    },
   };
 }
 

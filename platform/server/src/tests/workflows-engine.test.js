@@ -73,9 +73,10 @@ async function run(f, triggerData, h, extra = {}) {
 }
 
 describe("node types", () => {
-  it("has exactly the four types", () => {
+  it("has exactly the five types", () => {
     assert.deepEqual(Object.keys(NODE_TYPES).sort(), [
       "action",
+      "agent",
       "condition",
       "end",
       "trigger",

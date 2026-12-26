@@ -5,6 +5,8 @@ export const TEMPLATES = [
   {
     id: "email-triage-keywords",
     name: "Email triage (keywords)",
+    description:
+      "Reply to pricing questions and complaints with a canned answer; leave everything else alone.",
     flow: {
       nodes: [
         {
@@ -88,5 +90,53 @@ export const TEMPLATES = [
         { from: "reply-complaint", to: "end-complaint" },
       ],
     },
+  },
+  {
+    id: "auto-acknowledge",
+    name: "Acknowledge every email",
+    description: "Send a short \"we got your message\" reply to each new email.",
+    flow: {
+      nodes: [
+        {
+          id: "trigger",
+          type: "trigger",
+          name: "New email",
+          config: { source: "email" },
+          position: { x: 0, y: 80 },
+        },
+        {
+          id: "reply-ack",
+          type: "action",
+          name: "Reply: received",
+          config: {
+            connectionId: "",
+            skill: "email.reply",
+            fields: {
+              messageId: "{{trigger.id}}",
+              text: "Thanks for your email. We've received it and will get back to you soon.",
+            },
+          },
+          position: { x: 260, y: 80 },
+        },
+        {
+          id: "end",
+          type: "end",
+          name: "Done",
+          config: { result: "Acknowledgement sent" },
+          position: { x: 520, y: 80 },
+        },
+      ],
+      edges: [
+        { from: "trigger", to: "reply-ack" },
+        { from: "reply-ack", to: "end" },
+      ],
+    },
+  },
+  {
+    id: "blank",
+    name: "Untitled workflow",
+    description: "An empty canvas: choose a trigger, then add the steps.",
+    // Empty: the first step the person adds is the trigger they choose.
+    flow: { nodes: [], edges: [] },
   },
 ];

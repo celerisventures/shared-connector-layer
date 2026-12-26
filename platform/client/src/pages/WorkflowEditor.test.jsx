@@ -35,8 +35,21 @@ describe("WorkflowEditor", () => {
   it("loads a flow and shows its node names", async () => {
     renderEditor();
     await waitFor(() => expect(screen.getByText("Asks about price?")).toBeTruthy());
-    expect(screen.getByText("Reply: pricing")).toBeTruthy();
-    expect(screen.getByText("New email")).toBeTruthy();
+    const canvas = within(document.querySelector(".wf-canvas"));
+    expect(canvas.getByText("Reply: pricing")).toBeTruthy();
+    expect(canvas.getByText("New email")).toBeTruthy();
+    expect(canvas.getByText("Subject or body contains “price”")).toBeTruthy();
+  });
+
+  it("going back with unsaved edits asks first", async () => {
+    renderEditor();
+    await waitFor(() => screen.getByText("Asks about price?"));
+    await userEvent.type(screen.getByLabelText(/workflow name/i), "!");
+    expect(screen.getByText("Edited")).toBeTruthy();
+    await userEvent.click(screen.getByRole("link", { name: /back to workflows/i }));
+    expect(screen.getByRole("dialog", { name: /leave without saving/i })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    expect(screen.queryByRole("dialog", { name: /leave without saving/i })).toBeNull();
   });
 
   it("editing a keyword then Save stores it", async () => {
@@ -68,14 +81,127 @@ describe("WorkflowEditor", () => {
     );
   });
 
-  it("adds a node from the palette", async () => {
+  it("the checklist lists what is left to do, and opens a step's dialog on click", async () => {
     renderEditor();
     await waitFor(() => screen.getByText("Asks about price?"));
-    await userEvent.click(screen.getByRole("button", { name: /add end/i }));
+    await userEvent.click(screen.getByRole("button", { name: /to fix/i }));
+    const checklist = screen.getByRole("dialog", { name: /checklist/i });
+    expect(within(checklist).getAllByText("Choose an account").length).toBe(1);
+    await userEvent.click(within(checklist).getByText("Reply: pricing"));
+    const dialog = screen.getByRole("dialog", { name: /step: reply: pricing/i });
+    expect(within(dialog).getByRole("form", { name: /settings for reply: pricing/i })).toBeTruthy();
+  });
+
+  it("adds a logic step from the + button", async () => {
+    renderEditor();
+    await waitFor(() => screen.getByText("Asks about price?"));
+    await userEvent.click(screen.getByRole("button", { name: /^add a step$/i }));
+    const picker = screen.getByRole("dialog", { name: /add a step/i });
+    await userEvent.click(within(picker).getByRole("button", { name: /add end/i }));
+    expect(screen.queryByRole("dialog", { name: /add a step/i })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
-    await waitFor(() => screen.getByText(/saved/i));
+    await waitFor(() => screen.getByText(/^saved$/i));
     const { flow } = await sampleApi.getFlow(flowId);
     expect(flow.nodes.some((n) => n.id === "end-1")).toBe(true);
+  });
+
+  it("an empty flow offers only triggers first; picking one places the trigger", async () => {
+    flowId = (await sampleApi.createFlow({ templateId: "blank" })).flow.id;
+    renderEditor();
+    await userEvent.click(await screen.findByRole("button", { name: /add first step/i }));
+    const picker = screen.getByRole("dialog", { name: /what starts this workflow/i });
+    expect(within(picker).getByRole("button", { name: /add trigger: new email in gmail/i })).toBeTruthy();
+    expect(within(picker).getByRole("button", { name: /add trigger: run manually/i })).toBeTruthy();
+    // No apps or logic before there is a trigger.
+    expect(within(picker).queryByRole("button", { name: /^add gmail$/i })).toBeNull();
+    expect(within(picker).queryByRole("button", { name: /add condition/i })).toBeNull();
+    await userEvent.click(within(picker).getByRole("button", { name: /add trigger: new email in gmail/i }));
+    expect(screen.queryByRole("button", { name: /add first step/i })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => screen.getByText(/^saved$/i));
+    const { flow } = await sampleApi.getFlow(flowId);
+    expect(flow.nodes).toEqual([
+      expect.objectContaining({ id: "trigger", type: "trigger", provider: "gmail", config: { source: "email" } }),
+    ]);
+  });
+
+  it("a manual trigger runs straight away, with no sample email", async () => {
+    flowId = (await sampleApi.createFlow({ templateId: "blank" })).flow.id;
+    const run = vi.spyOn(sampleApi, "runFlow");
+    renderEditor();
+    await userEvent.click(await screen.findByRole("button", { name: /add first step/i }));
+    await userEvent.click(screen.getByRole("button", { name: /add trigger: run manually/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^run$/i }));
+    await waitFor(() => expect(run).toHaveBeenCalled());
+    expect(run.mock.calls[0][1].triggerData).toEqual({});
+    expect(screen.queryByRole("dialog", { name: /run workflow/i })).toBeNull();
+  });
+
+  it("after the trigger: + next to it, search an app, then click the node to pick its action", async () => {
+    flowId = (
+      await sampleApi.createFlow({
+        name: "T",
+        nodes: [{ id: "trigger", type: "trigger", name: "New email", config: { source: "email" }, position: { x: 0, y: 80 } }],
+        edges: [],
+      })
+    ).flow.id;
+    renderEditor();
+    await waitFor(() => screen.getByText(/add your first step/i));
+    // React Flow keeps unmeasured nodes hidden in jsdom, so click the "+" directly.
+    fireEvent.click(document.querySelector('[aria-label="Add a step after New email"]'));
+    const picker = screen.getByRole("dialog", { name: /add a step/i });
+    await userEvent.type(within(picker).getByRole("searchbox", { name: /search apps/i }), "gmail");
+    await userEvent.click(within(picker).getByRole("button", { name: /^add gmail$/i }));
+
+    // A Gmail node appears, connected to the trigger. Clicking it opens its dialog.
+    const canvas = within(document.querySelector(".wf-canvas"));
+    fireEvent.click(canvas.getByText(/^Choose an action/));
+    const dialog = screen.getByRole("dialog", { name: /step: gmail/i });
+    expect(within(dialog).getByText(/what should gmail do/i)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: /reply to an email/i }));
+    const form = within(dialog).getByRole("form", { name: /settings for reply to an email/i });
+    expect(within(form).getByLabelText(/^operation/i).value).toBe("email.reply");
+    expect(within(form).getByLabelText(/^connection/i).value).toBe("conn_gmail_1");
+    await userEvent.click(within(dialog).getByRole("button", { name: /^done$/i }));
+
+    await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => screen.getByText(/^saved$/i));
+    const { flow } = await sampleApi.getFlow(flowId);
+    expect(flow.nodes.find((n) => n.id === "gmail-1")).toMatchObject({
+      type: "action",
+      provider: "gmail",
+      name: "Reply to an email",
+      config: { connectionId: "conn_gmail_1", skill: "email.reply" },
+    });
+    expect(flow.edges).toEqual([{ from: "trigger", to: "gmail-1" }]);
+  });
+
+  it("search lists actions across apps, and switched-off actions are not offered", async () => {
+    await sampleApi.updateProvider("gmail", {
+      label: "Gmail",
+      enabled: true,
+      operations: [{ skill: "email.send", enabled: false }],
+    });
+    renderEditor();
+    await waitFor(() => screen.getByText("Asks about price?"));
+    await userEvent.click(screen.getByRole("button", { name: /^add a step$/i }));
+    const picker = screen.getByRole("dialog", { name: /add a step/i });
+    await userEvent.type(within(picker).getByRole("searchbox", { name: /search apps/i }), "send");
+    expect(within(picker).getByRole("button", { name: /add outlook: send an email/i })).toBeTruthy();
+    expect(within(picker).queryByRole("button", { name: /add gmail: send an email/i })).toBeNull();
+  });
+
+  it("an app step's operation can be switched in its dialog", async () => {
+    renderEditor();
+    await waitFor(() => screen.getByText("Asks about price?"));
+    await userEvent.click(screen.getByRole("button", { name: /^add a step$/i }));
+    const picker = screen.getByRole("dialog", { name: /add a step/i });
+    await userEvent.type(within(picker).getByRole("searchbox", { name: /search apps/i }), "reply");
+    await userEvent.click(within(picker).getByRole("button", { name: /add gmail: reply to an email/i }));
+    fireEvent.click(within(document.querySelector(".wf-canvas")).getByText("Reply to an email"));
+    const dialog = screen.getByRole("dialog", { name: /step: reply to an email/i });
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^operation/i), "email.send");
+    expect(within(dialog).getByLabelText(/^to/i)).toBeTruthy();
   });
 
   async function setReplyConnection(connectionId) {
@@ -183,5 +309,56 @@ describe("WorkflowEditor", () => {
     finish();
     await waitFor(() => expect(screen.getByTestId("run-panel")).toBeTruthy());
     expect(screen.getByRole("button", { name: /^run$/i }).disabled).toBe(false);
+  });
+  it("adds an AI agent from the AI section: connect a key, pick a model, tick a tool, set answer fields", async () => {
+    flowId = (
+      await sampleApi.createFlow({
+        name: "T",
+        nodes: [{ id: "trigger", type: "trigger", name: "New email", config: { source: "email" }, position: { x: 0, y: 80 } }],
+        edges: [],
+      })
+    ).flow.id;
+    renderEditor();
+    await waitFor(() => screen.getByText(/add your first step/i));
+    fireEvent.click(document.querySelector('[aria-label="Add a step after New email"]'));
+    const picker = screen.getByRole("dialog", { name: /add a step/i });
+    // Models are offered under AI, not as apps.
+    expect(within(picker).queryByRole("button", { name: /^add anthropic$/i })).toBeNull();
+    await userEvent.click(within(picker).getByRole("button", { name: /add ai agent: anthropic/i }));
+
+    const canvas = within(document.querySelector(".wf-canvas"));
+    fireEvent.click(canvas.getByText("Choose a model"));
+    const dialog = screen.getByRole("dialog", { name: /step: anthropic agent/i });
+
+    // No Anthropic key yet: paste one right here.
+    await userEvent.type(within(dialog).getByLabelText(/anthropic api key/i), "sk-ant-test-9876");
+    await userEvent.click(within(dialog).getByRole("button", { name: /^connect$/i }));
+    await waitFor(() => expect(within(dialog).getByLabelText(/^account/i).value).toMatch(/^conn_anthropic_/));
+    expect(within(dialog).getByRole("option", { name: "Anthropic key …9876" })).toBeTruthy();
+
+    // The key's models are listed as suggestions.
+    await waitFor(() => expect(within(dialog).getByText(/2 models available/i)).toBeTruthy());
+    await userEvent.type(within(dialog).getByLabelText(/^model/i), "anthropic-sample-large");
+
+    await userEvent.click(within(dialog).getByText("Gmail"));
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /gmail.*reply to an email/i }));
+    const answers = within(dialog).getByLabelText(/^answer fields/i);
+    await userEvent.type(answers, "category, reply");
+    fireEvent.blur(answers);
+    await userEvent.click(within(dialog).getByRole("button", { name: /^done$/i }));
+
+    await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => screen.getByText(/^saved$/i));
+    const { flow } = await sampleApi.getFlow(flowId);
+    const agent = flow.nodes.find((n) => n.id === "agent-1");
+    expect(agent).toMatchObject({ type: "agent", provider: "anthropic", name: "Anthropic agent" });
+    expect(agent.config).toMatchObject({
+      model: "anthropic-sample-large",
+      tools: [{ connectionId: "conn_gmail_1", skill: "email.reply" }],
+      outputFields: ["category", "reply"],
+    });
+    expect(agent.config.connectionId).toMatch(/^conn_anthropic_/);
+    expect(agent.config.prompt).toMatch(/\{\{trigger\.text\}\}/);
+    expect(flow.edges).toEqual([{ from: "trigger", to: "agent-1" }]);
   });
 });

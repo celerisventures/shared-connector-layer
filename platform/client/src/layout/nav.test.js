@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SIDEBAR_ITEMS, activeNavId } from "./nav.js";
+import { SIDEBAR_ITEMS, activeNavId, visibleItems } from "./nav.js";
 
 describe("sidebar nav", () => {
   it("places Connected Apps directly under Agentflows", () => {
@@ -24,5 +24,11 @@ describe("sidebar nav", () => {
   it("highlights Workflows for editor routes", () => {
     expect(activeNavId("/workflows")).toBe("workflows");
     expect(activeNavId("/workflows/abc")).toBe("workflows");
+  });
+
+  it("shows Workflow blocks to super admins only", () => {
+    expect(visibleItems("super_admin").some((i) => i.id === "workflow-blocks")).toBe(true);
+    expect(visibleItems("client_admin").some((i) => i.id === "workflow-blocks")).toBe(false);
+    expect(activeNavId("/workflow-blocks")).toBe("workflow-blocks");
   });
 });

@@ -9,6 +9,9 @@ const META = {
   teams: { name: "Microsoft Teams", kind: "chat", icon: "T" },
   jira: { name: "Jira", kind: "issues", icon: "J" },
   whatsapp: { name: "WhatsApp", kind: "messaging", icon: "W" },
+  anthropic: { name: "Anthropic", kind: "llm", icon: "A" },
+  openai: { name: "OpenAI", kind: "llm", icon: "AI" },
+  gemini: { name: "Google Gemini", kind: "llm", icon: "Ge" },
 };
 
 export function toolMeta(id) {

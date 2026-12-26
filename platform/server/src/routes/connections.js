@@ -56,6 +56,28 @@ export function createConnectionsRouter(config, { callService }) {
         });
       }
 
+      // A language model connects with the user's own API key. The key goes
+      // straight to the Connector Service, which checks and encrypts it; it
+      // is never stored or logged here.
+      if (meta.auth === "key") {
+        const apiKey = req.body?.apiKey;
+        if (typeof apiKey !== "string" || !apiKey.trim()) {
+          throw new ApiError("INVALID_INPUT", "apiKey is required", 400, false);
+        }
+        const created = await callService("POST", "/v1/connections/key", {
+          body: { connector, apiKey, reference: String(req.user.id) },
+        });
+        return sendOk(res, {
+          connection: {
+            id: created.id,
+            connector: created.connector,
+            status: created.status,
+            accountLabel: created.account_label ?? created.accountLabel ?? null,
+            createdAt: created.created_at ?? created.createdAt ?? null,
+          },
+        });
+      }
+
       const body = {
         connector,
         reference: req.user.id,

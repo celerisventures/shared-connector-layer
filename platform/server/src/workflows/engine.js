@@ -19,6 +19,7 @@ export async function runFlow({
   runId,
   triggerData,
   runAction,
+  describeAction,
   saveStep,
   maxSteps = 50,
 }) {
@@ -51,6 +52,7 @@ export async function runFlow({
       const outcome = await nodeType.run(input, {
         triggerData,
         runAction,
+        describeAction,
         runId,
         nodeId: node.id,
       });

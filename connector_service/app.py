@@ -21,6 +21,7 @@ from connector_service.application import (  # noqa: F401  (registers)
     drive_actions,
     email_actions,
     issue_actions,
+    llm_actions,
     whatsapp_actions,
 )
 from connector_service.application.actions import ActionRegistry

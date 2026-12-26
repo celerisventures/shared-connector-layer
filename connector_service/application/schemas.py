@@ -27,6 +27,7 @@ DOMAIN_MODULES = {
     "files": "drive",
     "issues": "issues",
     "messaging": "messaging",
+    "llm": "llm",
 }
 
 _SCALARS = {

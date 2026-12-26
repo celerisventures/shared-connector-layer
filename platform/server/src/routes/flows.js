@@ -11,8 +11,15 @@ import { RunStep } from "../models/RunStep.js";
 import { ApiError, sendOk } from "../respond.js";
 import { runFlow } from "../workflows/engine.js";
 import { NODE_TYPES } from "../workflows/nodeTypes.js";
+import { BLOCK_KEY_RE, listBlocks } from "../workflows/blocks.js";
+import { listProviders } from "../workflows/providers.js";
 import { TEMPLATES } from "../workflows/templates.js";
-import { sourceOf, triggerFields, TRIGGER_SOURCES } from "../workflows/triggers.js";
+import {
+  REQUIRED_TRIGGER_FIELDS,
+  sourceOf,
+  triggerFields,
+  TRIGGER_SOURCES,
+} from "../workflows/triggers.js";
 import { validateFlow } from "../workflows/validate.js";
 
 const notFound = () => new ApiError("NOT_FOUND", "Not found", 404, false);
@@ -68,6 +75,13 @@ function cleanFlowBody(body) {
     id: n?.id,
     type: n?.type,
     name: typeof n?.name === "string" ? n.name.slice(0, 100) : undefined,
+    // Which palette block made it: for its look and form only. The type is
+    // what runs, so a flow keeps working if the block changes or goes away.
+    ...(typeof n?.block === "string" && BLOCK_KEY_RE.test(n.block) ? { block: n.block } : {}),
+    // The app an action step belongs to (its connector), for its look.
+    ...(typeof n?.provider === "string" && /^[a-z][a-z0-9]{1,30}$/.test(n.provider)
+      ? { provider: n.provider }
+      : {}),
     config: n?.config && typeof n.config === "object" ? n.config : {},
     position:
       n?.position && Number.isFinite(n.position.x) && Number.isFinite(n.position.y)
@@ -100,6 +114,8 @@ async function assertValidWithCatalog(flow, callService, opts = {}) {
 
 function coerce(field, value) {
   if (value === undefined) return value;
+  // An agent's tool call sends real values (lists, numbers), not form text.
+  if (Array.isArray(value) || (value !== null && typeof value === "object")) return value;
   if (field.type === "list") {
     return String(value)
       .split(",")
@@ -130,9 +146,36 @@ function makeRunAction(userId, callService) {
     const result = await callService(
       "POST",
       `/v1/connections/${owned.id}/actions/${skill}`,
-      { body, idempotencyKey: allowed.writes ? idempotencyKey : undefined, write: allowed.writes },
+      {
+        body,
+        idempotencyKey: allowed.writes ? idempotencyKey : undefined,
+        write: allowed.writes,
+        // A model answer can take a minute or two.
+        ...(catalog.connectors.get(owned.connector)?.kind === "llm" ? { timeoutMs: LLM_TIMEOUT_MS } : {}),
+      },
     );
     return stripHtmlKeys(result);
+  };
+}
+
+const LLM_TIMEOUT_MS = 130_000;
+
+/** What an agent's tool is: checked to be the user's and allowed, like `runAction`. */
+function makeDescribeAction(userId, callService) {
+  return async function describeAction({ connectionId, skill }) {
+    const owned = await getOwned(userId, connectionId, callService);
+    const catalog = await loadCatalog(callService);
+    const allowed = getAllowedAction(catalog, owned.connector, skill);
+    if (!allowed || catalog.connectors.get(owned.connector)?.kind === "llm") {
+      throw new ApiError("ACTION_NOT_ALLOWED", `The tool "${skill}" is not allowed`, 403, false);
+    }
+    return {
+      connector: owned.connector,
+      accountLabel: owned.accountLabel,
+      skill,
+      writes: allowed.writes,
+      fields: allowed.fields,
+    };
   };
 }
 
@@ -140,11 +183,16 @@ function makeRunAction(userId, callService) {
 async function wouldSendForReal(userId, flow, callService) {
   const catalog = await loadCatalog(callService);
   const connectors = new Set();
-  for (const node of flow.nodes) {
-    if (node.type !== "action") continue;
+  // Action steps, and the tools an AI agent may use.
+  const uses = flow.nodes.flatMap((node) => {
+    if (node.type === "action") return [node.config ?? {}];
+    if (node.type === "agent" && Array.isArray(node.config?.tools)) return node.config.tools;
+    return [];
+  });
+  for (const { connectionId, skill } of uses) {
     try {
-      const owned = await getOwned(userId, node.config.connectionId, callService);
-      if (getAllowedAction(catalog, owned.connector, node.config.skill)?.writes) {
+      const owned = await getOwned(userId, connectionId, callService);
+      if (getAllowedAction(catalog, owned.connector, skill)?.writes) {
         connectors.add(owned.connector);
       }
     } catch (err) {
@@ -160,15 +208,13 @@ async function wouldSendForReal(userId, flow, callService) {
 
 /**
  * What a run starts from: the fields of the trigger's event type, as the
- * catalog gives them. `REQUIRED_TRIGGER_FIELDS` are the few a run cannot do
- * without; the rest are carried through when given, so a flow can refer to
- * any field the connector actually sends.
+ * catalog gives them. The required ones depend on the source (a manual run
+ * needs none); the rest are carried through when given, so a flow can refer
+ * to any field the connector actually sends.
  */
-const REQUIRED_TRIGGER_FIELDS = ["id", "sender", "subject", "text"];
-
-function validTriggerData(data, allowed) {
+function validTriggerData(data, allowed, source = "email") {
   const out = {};
-  for (const key of REQUIRED_TRIGGER_FIELDS) {
+  for (const key of REQUIRED_TRIGGER_FIELDS[source] ?? []) {
     if (typeof data?.[key] !== "string" || data[key].trim() === "") {
       throw invalid(`triggerData.${key} is required`);
     }
@@ -221,10 +267,16 @@ export function createFlowsRouter(_config, { callService }) {
         // Every result type the offered actions return, so `{{node.field}}`
         // can be offered without another request.
         types: catalog.types,
-        triggers: Object.entries(TRIGGER_SOURCES).map(([source, { type, label }]) => ({
+        // The palette: blocks from the database, each built on a node type.
+        blocks: await listBlocks(),
+        // Apps and their operations: the node picker's second level.
+        providers: await listProviders(catalog),
+        triggers: Object.entries(TRIGGER_SOURCES).map(([source, { type, label, connectors }]) => ({
           source,
           label,
           type,
+          // The apps this trigger can come from; none for a manual run.
+          connectors,
           fields: triggerFields(catalog, source) ?? [],
         })),
       });
@@ -234,18 +286,50 @@ export function createFlowsRouter(_config, { callService }) {
   });
 
   router.get("/flow-templates", requireUser, (_req, res) => {
-    sendOk(res, { templates: TEMPLATES.map(({ id, name }) => ({ id, name })) });
+    sendOk(res, {
+      templates: TEMPLATES.map(({ id, name, description, flow }) => ({
+        id,
+        name,
+        description: description ?? "",
+        nodeCount: flow.nodes.length,
+      })),
+    });
   });
 
   router.get("/flows", requireUser, async (req, res, next) => {
     try {
       const docs = await Flow.find({ ownerUserId: req.user.id }).sort({ updatedAt: -1 });
+      // The latest run of each flow, and how many there have been, in one query.
+      const runStats = await Run.aggregate([
+        { $match: { ownerUserId: new mongoose.Types.ObjectId(req.user.id) } },
+        { $sort: { startedAt: -1 } },
+        {
+          $group: {
+            _id: "$flowId",
+            runCount: { $sum: 1 },
+            status: { $first: "$status" },
+            startedAt: { $first: "$startedAt" },
+          },
+        },
+      ]);
+      const statsByFlow = new Map(runStats.map((r) => [String(r._id), r]));
       sendOk(res, {
-        flows: docs.map((d) => ({
-          id: String(d._id),
-          name: d.name,
-          updatedAt: d.updatedAt?.toISOString?.() ?? null,
-        })),
+        flows: docs.map((d) => {
+          const nodes = Array.isArray(d.nodes) ? d.nodes : [];
+          const stats = statsByFlow.get(String(d._id));
+          return {
+            id: String(d._id),
+            name: d.name,
+            nodeCount: nodes.length,
+            actionCount: nodes.filter((n) => n?.type === "action").length,
+            runCount: stats?.runCount ?? 0,
+            lastRun: stats
+              ? { status: stats.status, startedAt: stats.startedAt?.toISOString?.() ?? null }
+              : null,
+            createdAt: d.createdAt?.toISOString?.() ?? null,
+            updatedAt: d.updatedAt?.toISOString?.() ?? null,
+          };
+        }),
       });
     } catch (err) {
       next(err);
@@ -258,8 +342,12 @@ export function createFlowsRouter(_config, { callService }) {
       if (req.body?.templateId !== undefined) {
         const template = TEMPLATES.find((t) => t.id === req.body.templateId);
         if (!template) throw invalid("Unknown template");
+        const name =
+          typeof req.body?.name === "string" && req.body.name.trim()
+            ? req.body.name.trim().slice(0, 100)
+            : template.name;
         data = {
-          name: template.name,
+          name,
           nodes: structuredClone(template.flow.nodes),
           edges: structuredClone(template.flow.edges),
         };
@@ -322,7 +410,7 @@ export function createFlowsRouter(_config, { callService }) {
       } catch {
         // The catalog is not reachable: the required fields are still checked.
       }
-      const triggerData = validTriggerData(req.body?.triggerData, known);
+      const triggerData = validTriggerData(req.body?.triggerData, known, sourceOf(flow));
       await assertValidWithCatalog(flow, callService, { forRun: true });
 
       if (
@@ -348,6 +436,7 @@ export function createFlowsRouter(_config, { callService }) {
         runId: String(run._id),
         triggerData,
         runAction: makeRunAction(req.user.id, callService),
+        describeAction: makeDescribeAction(req.user.id, callService),
         saveStep: (step) => RunStep.create({ ...step, runId: run._id }),
       });
       run.status = outcome.status;

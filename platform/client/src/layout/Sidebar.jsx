@@ -1,10 +1,13 @@
 import { NavLink } from "react-router-dom";
-import { SIDEBAR_ITEMS, activeNavId } from "./nav.js";
+import { useAuth } from "../auth/AuthContext.jsx";
+import { activeNavId, visibleItems } from "./nav.js";
 
 const ICONS = {
   chatflows: "◇",
   agentflows: "⬡",
   "connected-apps": "⧉",
+  workflows: "⇢",
+  "workflow-blocks": "▤",
   executions: "☰",
   assistants: "▣",
   tools: "⚒",
@@ -18,9 +21,11 @@ const ICONS = {
 };
 
 export function Sidebar({ pathname, collapsed }) {
+  const { user } = useAuth();
   const active = activeNavId(pathname);
-  const main = SIDEBAR_ITEMS.filter((i) => i.group === "main");
-  const evaluations = SIDEBAR_ITEMS.filter((i) => i.group === "evaluations");
+  const items = visibleItems(user?.role);
+  const main = items.filter((i) => i.group === "main");
+  const evaluations = items.filter((i) => i.group === "evaluations");
 
   if (collapsed) return null;
 

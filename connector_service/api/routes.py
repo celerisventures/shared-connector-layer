@@ -16,6 +16,7 @@ from connector_service.application.bridge_login import start_bridge_session
 from connector_service.application.catalog import is_bridge, list_connectors, types_for
 from connector_service.application.connections import create_fake_connection, list_connections
 from connector_service.application.disconnect import disconnect
+from connector_service.application.key_connect import create_key_connection
 from connector_service.application.oauth_flow import start_session
 from connector_service.application.passthrough import run_passthrough
 from connector_service.application.run_action import run_action
@@ -168,6 +169,31 @@ def v1_blueprint(
                 adapters=adapters,
                 scope=g.scope,
                 connector=connector,
+            )
+        )
+
+    @v1.post("/connections/key")
+    async def key_connection():
+        metadata, resolver = services()
+        body = _json_object()
+        connector = body.get("connector")
+        if not isinstance(connector, str) or not connector:
+            raise ConnectorError("INVALID_INPUT", "Missing: connector")
+        reference = body.get("reference")
+        if reference is not None and not (isinstance(reference, str) and 0 < len(reference) <= 128):
+            raise ConnectorError("INVALID_INPUT", "reference must be a string of 1 to 128 characters")
+        return ok(
+            await create_key_connection(
+                store=metadata,
+                secrets=resolver,
+                adapters=adapters,
+                oauth_adapters=oauth_adapters,
+                bridge_adapters=bridge_adapters,
+                use_fake=settings.use_fake_adapters,
+                scope=g.scope,
+                connector=connector,
+                api_key=body.get("apiKey"),
+                reference=reference,
             )
         )
 

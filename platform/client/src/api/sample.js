@@ -179,7 +179,28 @@ export const ALLOWED_ACTIONS = {
       fields: [f("mediaId", "text", true)],
     },
   },
+  anthropic: modelActions(),
+  openai: modelActions(),
+  gemini: modelActions(),
 };
+
+/** What a language model connector offers: used by the AI agent step. */
+function modelActions() {
+  return {
+    "model.list": { writes: false, fields: [] },
+    "chat.complete": {
+      writes: false,
+      fields: [
+        f("model", "text", true),
+        { name: "messages", type: "list", required: true, of: { type: "object" } },
+        f("system", "longtext"),
+        { name: "tools", type: "list", required: false, of: { type: "object" } },
+        f("maxTokens", "number"),
+        f("temperature", "number"),
+      ],
+    },
+  };
+}
 
 const TOOL_META = {
   slack: { name: "Slack", kind: "chat" },
@@ -192,6 +213,9 @@ const TOOL_META = {
   whatsapp: { name: "WhatsApp", kind: "messaging" },
   teams: { name: "Microsoft Teams", kind: "chat" },
   jira: { name: "Jira", kind: "issues" },
+  anthropic: { name: "Anthropic", kind: "llm" },
+  openai: { name: "OpenAI", kind: "llm" },
+  gemini: { name: "Google Gemini", kind: "llm" },
 };
 
 let currentUser = null;
@@ -203,6 +227,117 @@ let apiKeySeq = 0;
 let flows = [];
 let flowSeq = 0;
 let runs = {};
+let blocks = null; // seeded on first read, like the server
+
+/** A small copy of the server's built-in blocks, enough for the UI. */
+function sampleBuiltinBlocks() {
+  const b = (key, executor, label, description, icon, color, order, extra = {}) => ({
+    key,
+    executor,
+    label,
+    description,
+    icon,
+    color,
+    order,
+    enabled: true,
+    builtin: true,
+    connector: null,
+    skill: null,
+    fields: [],
+    ...extra,
+  });
+  return [
+    b("trigger", "trigger", "New email", "Starts the workflow each time a new email arrives.", "mail", "blue", 0),
+    b("condition", "condition", "Condition", "Check the email for a keyword", "branch", "violet", 10, {
+      fields: [
+        { name: "field", label: "Field to check", help: null, default: "{{trigger.subject}} {{trigger.text}}", hidden: false, required: false },
+        { name: "operator", label: "Operator", help: null, default: "contains", hidden: false, required: false },
+        { name: "value", label: "Value (keyword)", help: "Not case-sensitive.", default: null, hidden: false, required: false },
+      ],
+    }),
+    b("agent", "agent", "AI agent", "A model reads, decides and can use your apps", "sparkle", "indigo", 50, {
+      fields: [
+        { name: "system", label: "Instructions", help: null, default: null, hidden: false, required: false },
+        { name: "prompt", label: "Task", help: null, default: "Read this email and decide what to do.\n\n{{trigger.text}}", hidden: false, required: false },
+        { name: "outputFields", label: "Answer fields", help: null, default: null, hidden: false, required: false },
+        { name: "maxTurns", label: "Most turns", help: null, default: "6", hidden: false, required: false },
+      ],
+    }),
+    b("end", "end", "End", "Finish the run with a result", "flag", "gray", 90, {
+      fields: [{ name: "result", label: "Result message", help: null, default: null, hidden: false, required: false }],
+    }),
+  ];
+}
+
+let providerSettings = {}; // connector → admin's edits, like provider_settings
+
+const SAMPLE_PROVIDER_LOOK = {
+  gmail: ["Gmail", "Send, reply to and read email", "rose", 10],
+  outlook: ["Outlook", "Send, reply to and read email", "blue", 20],
+  slack: ["Slack", "Post messages and find people", "violet", 30],
+  whatsapp: ["WhatsApp", "Send messages", "green", 50],
+  hubspot: ["HubSpot", "Look up contacts, companies and deals", "amber", 70],
+  salesforce: ["Salesforce", "Look up contacts, companies and deals", "teal", 80],
+  gcalendar: ["Google Calendar", "Create and manage events", "blue", 90],
+  gdrive: ["Google Drive", "List, upload and download files", "green", 100],
+  anthropic: ["Anthropic", "Claude models", "amber", 200],
+  openai: ["OpenAI", "GPT models", "teal", 210],
+  gemini: ["Google Gemini", "Gemini models", "blue", 220],
+};
+const SAMPLE_OPERATION_LABELS = {
+  "email.send": ["Send an email", "Write and send a new email"],
+  "email.reply": ["Reply to an email", "Reply in the same thread"],
+  "email.get": ["Get an email", "Read one email by its id"],
+  "email.list": ["Search emails", "Find emails by sender, subject or date"],
+  "email.listNew": ["List new emails", "Emails that arrived since last time"],
+  "message.send": ["Send a message", "Post a message to a channel or person"],
+  "channel.list": ["List channels", "The channels this account can see"],
+};
+
+/** Apps and operations as the server builds them, from the sample allow list. */
+function sampleProviders() {
+  const out = [];
+  for (const [id, actions] of Object.entries(ALLOWED_ACTIONS)) {
+    const skills = Object.keys(actions);
+    if (!skills.length) continue;
+    const look = SAMPLE_PROVIDER_LOOK[id] ?? [id, "", "gray", 100];
+    const setting = providerSettings[id] ?? {};
+    const opSettings = Object.fromEntries((setting.operations ?? []).map((o) => [o.skill, o]));
+    out.push({
+      id,
+      kind: TOOL_META[id]?.kind ?? null,
+      label: setting.label || look[0],
+      description: setting.description ?? look[1],
+      color: setting.color || look[2],
+      order: setting.order ?? look[3],
+      enabled: setting.enabled !== false,
+      operations: skills.map((skill, order) => {
+        const o = opSettings[skill] ?? {};
+        const [resource, verb] = skill.split(".");
+        return {
+          skill,
+          label: o.label || SAMPLE_OPERATION_LABELS[skill]?.[0] || `${verb} ${resource}`,
+          description: o.description ?? SAMPLE_OPERATION_LABELS[skill]?.[1] ?? "",
+          group: resource[0].toUpperCase() + resource.slice(1),
+          writes: actions[skill].writes,
+          enabled: o.enabled !== false,
+          order,
+          fields: o.fields ?? [],
+        };
+      }),
+    });
+  }
+  return out.sort((a, b) => a.order - b.order);
+}
+
+function sampleBlocks() {
+  if (!blocks) blocks = sampleBuiltinBlocks();
+  return [...blocks].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
+}
+
+function blockNotFound() {
+  return new ApiError("NOT_FOUND", "Block not found", { retryable: false, status: 404 });
+}
 let runSeq = 0;
 const realConnectionIds = new Set();
 
@@ -216,7 +351,7 @@ const SAMPLE_NODE_TYPES = [
     type: "trigger",
     label: "Trigger: new email",
     configSchema: {
-      fields: [{ name: "source", type: "select", options: ["email"], required: true }],
+      fields: [{ name: "source", type: "select", options: ["email", "manual"], required: true }],
     },
   },
   {
@@ -243,6 +378,22 @@ const SAMPLE_NODE_TYPES = [
         { name: "connectionId", type: "text", required: true },
         { name: "skill", type: "text", required: true },
         { name: "fields", type: "fields" },
+      ],
+    },
+  },
+  {
+    type: "agent",
+    label: "AI agent",
+    configSchema: {
+      fields: [
+        { name: "connectionId", type: "text", required: true },
+        { name: "model", type: "text", required: true },
+        { name: "system", type: "longtext" },
+        { name: "prompt", type: "longtext", required: true },
+        { name: "tools", type: "tools" },
+        { name: "outputFields", type: "list" },
+        { name: "maxTurns", type: "number" },
+        { name: "temperature", type: "number" },
       ],
     },
   },
@@ -288,11 +439,53 @@ function sampleTemplateFlow() {
   };
 }
 
+/** Small copies of the server's templates, enough for UI tests. */
+const SAMPLE_TEMPLATES = {
+  "email-triage-keywords": {
+    name: "Email triage (keywords)",
+    description:
+      "Reply to pricing questions and complaints with a canned answer; leave everything else alone.",
+    flow: sampleTemplateFlow,
+  },
+  "auto-acknowledge": {
+    name: "Acknowledge every email",
+    description: 'Send a short "we got your message" reply to each new email.',
+    flow: () => ({
+      nodes: [
+        { id: "trigger", type: "trigger", name: "New email", config: { source: "email" }, position: { x: 0, y: 80 } },
+        {
+          id: "reply-ack",
+          type: "action",
+          name: "Reply: received",
+          config: {
+            connectionId: "",
+            skill: "email.reply",
+            fields: { messageId: "{{trigger.id}}", text: "Thanks for your email." },
+          },
+          position: { x: 260, y: 80 },
+        },
+        { id: "end", type: "end", name: "Done", config: { result: "Acknowledgement sent" }, position: { x: 520, y: 80 } },
+      ],
+      edges: [
+        { from: "trigger", to: "reply-ack" },
+        { from: "reply-ack", to: "end" },
+      ],
+    }),
+  },
+  blank: {
+    name: "Untitled workflow",
+    description: "Start from the trigger and add the steps yourself.",
+    flow: () => ({ nodes: [], edges: [] }),
+  },
+};
+
 function flowNotFound() {
   return new ApiError("NOT_FOUND", "Not found", { retryable: false, status: 404 });
 }
 
 export function resetSampleState() {
+  blocks = null;
+  providerSettings = {};
   currentUser = null;
   connections = [];
   connectionSeq = 0;
@@ -339,6 +532,13 @@ function findConnection(id) {
 
 function sampleResult(connector, action, payload) {
   switch (action) {
+    case "model.list":
+      return [
+        { id: `${connector}-sample-large`, label: "Sample large" },
+        { id: `${connector}-sample-small`, label: "Sample small" },
+      ];
+    case "chat.complete":
+      return { text: "Sample answer", tool_calls: [], stop_reason: "end", model: payload.model, usage: { input_tokens: 1, output_tokens: 1 } };
     case "channel.list":
       return {
         channels: [
@@ -622,7 +822,7 @@ export const sampleApi = {
     };
   },
 
-  async connect(connector) {
+  async connect(connector, extra = {}) {
     if (!ALLOWED_ACTIONS[connector]) {
       throw new ApiError("NOT_FOUND", "Unknown connector", {
         retryable: false,
@@ -634,7 +834,10 @@ export const sampleApi = {
       id: `conn_${connector}_${connectionSeq}`,
       connector,
       status: "connected",
-      accountLabel: `Sample ${TOOL_META[connector].name} (example.com)`,
+      accountLabel:
+        TOOL_META[connector].kind === "llm" && extra.apiKey
+          ? `${TOOL_META[connector].name} key …${String(extra.apiKey).slice(-4)}`
+          : `Sample ${TOOL_META[connector].name} (example.com)`,
       createdAt: new Date().toISOString(),
     };
     connections.push(connection);
@@ -682,18 +885,115 @@ export const sampleApi = {
 
   async nodeTypes() {
     requireUser();
-    return { nodeTypes: SAMPLE_NODE_TYPES, actions: ALLOWED_ACTIONS };
+    return {
+      nodeTypes: SAMPLE_NODE_TYPES,
+      actions: ALLOWED_ACTIONS,
+      blocks: structuredClone(sampleBlocks()),
+      providers: sampleProviders(),
+      triggers: [
+        {
+          source: "email",
+          label: "New email",
+          type: "EmailMessage",
+          connectors: ["gmail", "outlook"],
+          fields: ["id", "sender", "subject", "text"],
+        },
+        { source: "manual", label: "Run manually", type: null, connectors: [], fields: [] },
+      ],
+    };
+  },
+
+  async updateProvider(id, body) {
+    requireUser();
+    providerSettings[id] = structuredClone(body);
+    return { provider: sampleProviders().find((p) => p.id === id) ?? null };
+  },
+
+  async resetProvider(id) {
+    requireUser();
+    delete providerSettings[id];
+    return { provider: sampleProviders().find((p) => p.id === id) ?? null };
+  },
+
+  async blocks() {
+    requireUser();
+    return {
+      blocks: structuredClone(sampleBlocks()),
+      providers: sampleProviders(),
+      icons: ["mail", "branch", "send", "flag", "reply", "chat", "ticket", "calendar", "file", "user", "bolt", "globe", "tag", "bell"],
+      colors: ["blue", "violet", "green", "gray", "amber", "rose", "teal", "indigo"],
+      executors: ["condition", "end"],
+    };
+  },
+
+  async createBlock(body) {
+    requireUser();
+    sampleBlocks();
+    if (blocks.some((b) => b.key === body.key)) {
+      throw new ApiError("CONFLICT", `A block with key "${body.key}" already exists`, { retryable: false, status: 409 });
+    }
+    const block = { enabled: true, connector: null, skill: null, fields: [], order: 100, ...structuredClone(body), builtin: false };
+    blocks.push(block);
+    return { block: structuredClone(block) };
+  },
+
+  async updateBlock(key, body) {
+    requireUser();
+    sampleBlocks();
+    const block = blocks.find((b) => b.key === key);
+    if (!block) throw blockNotFound();
+    Object.assign(block, structuredClone(body), { key: block.key, executor: block.executor, builtin: block.builtin });
+    return { block: structuredClone(block) };
+  },
+
+  async resetBlock(key) {
+    requireUser();
+    sampleBlocks();
+    const original = sampleBuiltinBlocks().find((b) => b.key === key);
+    if (!original) throw new ApiError("INVALID_INPUT", "Only a built-in block can be reset", { retryable: false, status: 400 });
+    blocks = blocks.map((b) => (b.key === key ? original : b));
+    return { block: structuredClone(original) };
+  },
+
+  async deleteBlock(key) {
+    requireUser();
+    sampleBlocks();
+    const block = blocks.find((b) => b.key === key);
+    if (!block) throw blockNotFound();
+    if (block.builtin) {
+      throw new ApiError("INVALID_INPUT", "A built-in block cannot be deleted; disable it instead", { retryable: false, status: 400 });
+    }
+    blocks = blocks.filter((b) => b.key !== key);
+    return { deleted: true };
   },
 
   async flowTemplates() {
     requireUser();
-    return { templates: [{ id: "email-triage-keywords", name: "Email triage (keywords)" }] };
+    return {
+      templates: Object.entries(SAMPLE_TEMPLATES).map(([id, t]) => ({
+        id,
+        name: t.name,
+        description: t.description,
+        nodeCount: t.flow().nodes.length,
+      })),
+    };
   },
 
   async listFlows() {
     requireUser();
     return {
-      flows: flows.map((f) => ({ id: f.id, name: f.name, updatedAt: f.updatedAt })),
+      flows: [...flows]
+        .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
+        .map((f) => ({
+          id: f.id,
+          name: f.name,
+          nodeCount: f.nodes.length,
+          actionCount: f.nodes.filter((n) => n.type === "action").length,
+          runCount: f.runCount ?? 0,
+          lastRun: f.lastRun ?? null,
+          createdAt: f.createdAt,
+          updatedAt: f.updatedAt,
+        })),
     };
   },
 
@@ -707,9 +1007,16 @@ export const sampleApi = {
   async createFlow(body) {
     requireUser();
     flowSeq += 1;
-    const base = body?.templateId
-      ? { name: "Email triage (keywords)", ...sampleTemplateFlow() }
-      : { name: body?.name || "Untitled workflow", nodes: body?.nodes || [], edges: body?.edges || [] };
+    let base;
+    if (body?.templateId !== undefined) {
+      const template = SAMPLE_TEMPLATES[body.templateId];
+      if (!template) {
+        throw new ApiError("INVALID_INPUT", "Unknown template", { retryable: false, status: 400 });
+      }
+      base = { name: body?.name?.trim() || template.name, ...template.flow() };
+    } else {
+      base = { name: body?.name || "Untitled workflow", nodes: body?.nodes || [], edges: body?.edges || [] };
+    }
     const now = new Date().toISOString();
     const flow = { id: `flow_${flowSeq}`, ...structuredClone(base), createdAt: now, updatedAt: now };
     flows.push(flow);
@@ -759,7 +1066,17 @@ export const sampleApi = {
         nodeId: node.id,
         type: node.type,
         input: node.config,
-        output: node.type === "trigger" ? triggerData : { sample: true },
+        output:
+          node.type === "trigger"
+            ? triggerData
+            : node.type === "agent"
+              ? {
+                  text: "Sample answer",
+                  ...Object.fromEntries((node.config?.outputFields ?? []).map((k) => [k, "sample"])),
+                  toolCalls: [],
+                  turns: 1,
+                }
+              : { sample: true },
         branch: node.type === "condition" ? "true" : null,
         error: null,
         durationMs: 1,
@@ -780,6 +1097,8 @@ export const sampleApi = {
       finishedAt: now,
     };
     runs[run.id] = { run, steps };
+    flow.runCount = (flow.runCount ?? 0) + 1;
+    flow.lastRun = { status: run.status, startedAt: run.startedAt };
     return structuredClone({ run, steps });
   },
 

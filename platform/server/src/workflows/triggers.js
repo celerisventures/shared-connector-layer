@@ -7,9 +7,19 @@
  * — never the fields, which would go stale the moment the service adds one.
  */
 
-/** Trigger source → the catalog type its event is. */
+/**
+ * Trigger source → the catalog type its event is, and the apps it can come
+ * from. "manual" has no event: the run starts when someone clicks Run.
+ */
 export const TRIGGER_SOURCES = {
-  email: { type: "EmailMessage", label: "New email" },
+  email: { type: "EmailMessage", label: "New email", connectors: ["gmail", "outlook"] },
+  manual: { type: null, label: "Run manually", connectors: [] },
+};
+
+/** The trigger fields a run of this source cannot do without. */
+export const REQUIRED_TRIGGER_FIELDS = {
+  email: ["id", "sender", "subject", "text"],
+  manual: [],
 };
 
 export const TRIGGER_SOURCE_NAMES = Object.keys(TRIGGER_SOURCES);

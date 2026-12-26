@@ -1,4 +1,6 @@
+import { runAgent } from "./agent.js";
 import { FlowError } from "./refs.js";
+import { TRIGGER_SOURCE_NAMES } from "./triggers.js";
 import { CONDITION_OPERATORS, NODE_TYPE_NAMES } from "./validate.js";
 
 /**
@@ -19,7 +21,14 @@ export const NODE_TYPES = {
     type: "trigger",
     label: "Trigger: new email",
     configSchema: {
-      fields: [{ name: "source", type: "select", options: ["email"], required: true }],
+      fields: [
+        {
+          name: "source",
+          type: "select",
+          options: TRIGGER_SOURCE_NAMES,
+          required: true,
+        },
+      ],
     },
     async run(_config, ctx) {
       return { status: "done", output: ctx.triggerData };
@@ -32,7 +41,12 @@ export const NODE_TYPES = {
     configSchema: {
       fields: [
         { name: "field", type: "text", required: true },
-        { name: "operator", type: "select", options: CONDITION_OPERATORS, required: true },
+        {
+          name: "operator",
+          type: "select",
+          options: CONDITION_OPERATORS,
+          required: true,
+        },
         { name: "value", type: "text", required: true },
       ],
     },
@@ -64,6 +78,26 @@ export const NODE_TYPES = {
         idempotencyKey: `${ctx.runId}-${ctx.nodeId}`,
       });
       return { status: "done", output };
+    },
+  },
+
+  agent: {
+    type: "agent",
+    label: "AI agent",
+    configSchema: {
+      fields: [
+        { name: "connectionId", type: "text", required: true },
+        { name: "model", type: "text", required: true },
+        { name: "system", type: "longtext" },
+        { name: "prompt", type: "longtext", required: true },
+        { name: "tools", type: "tools" },
+        { name: "outputFields", type: "list" },
+        { name: "maxTurns", type: "number" },
+        { name: "temperature", type: "number" },
+      ],
+    },
+    async run(config, ctx) {
+      return { status: "done", output: await runAgent(config, ctx) };
     },
   },
 

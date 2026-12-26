@@ -56,6 +56,7 @@ describe("connections per user", () => {
         { id: "teams", type: "chat", auth: "oauth", actions: [] },
         { id: "jira", type: "issues", auth: "oauth", actions: [] },
         { id: "whatsapp", type: "messaging", auth: "bridge", actions: [] },
+        { id: "anthropic", type: "llm", auth: "key", actions: [] },
       ],
       connections: [],
     };
@@ -90,6 +91,27 @@ describe("connections per user", () => {
               },
             },
           };
+        },
+        "POST /v1/connections/key": (entry) => {
+          if (entry.json?.apiKey === "sk-bad-key-000") {
+            return {
+              status: 400,
+              payload: {
+                ok: false,
+                error: { code: "INVALID_INPUT", message: "Anthropic refused this API key", retryable: false },
+              },
+            };
+          }
+          const conn = {
+            id: `key_${store.connections.length + 1}`,
+            connector: entry.json.connector,
+            status: "connected",
+            account_label: "Anthropic key …7890",
+            created_at: "2026-01-01T00:00:00.000Z",
+            reference: entry.json.reference,
+          };
+          store.connections.push(conn);
+          return { payload: { ok: true, data: conn } };
         },
         "POST /v1/connections/fake": (entry) => {
           const conn = {
@@ -380,6 +402,42 @@ describe("connections per user", () => {
     assert.equal(res.status, 400);
     assert.equal(res.body.error.code, "INVALID_INPUT");
     assert.equal(sent, undefined);
+  });
+
+  it("a model provider connects with the user's API key, owned by that user", async () => {
+    const app = await boot();
+    const { agent, userId } = await register(app, "key@example.com");
+    const missing = await platform(agent.post("/api/connections/session")).send({ connector: "anthropic" });
+    assert.equal(missing.status, 400);
+
+    const res = await platform(agent.post("/api/connections/session")).send({
+      connector: "anthropic",
+      apiKey: "sk-test-1234567890",
+      reference: "someone-else",
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.connection.accountLabel, "Anthropic key …7890");
+    assert.ok(!JSON.stringify(res.body).includes("sk-test-1234567890"));
+    const sent = stub.requests.find((r) => r.path === "/v1/connections/key");
+    assert.deepEqual(sent.json, { connector: "anthropic", apiKey: "sk-test-1234567890", reference: userId });
+
+    const listed = await agent.get("/api/connections");
+    assert.deepEqual(listed.body.data.connections.map((c) => c.connector), ["anthropic"]);
+
+    const other = await register(app, "other@example.com");
+    const theirs = await other.agent.get("/api/connections");
+    assert.deepEqual(theirs.body.data.connections, []);
+  });
+
+  it("a refused API key comes back as the service's message", async () => {
+    const app = await boot();
+    const { agent } = await register(app, "bad@example.com");
+    const res = await platform(agent.post("/api/connections/session")).send({
+      connector: "anthropic",
+      apiKey: "sk-bad-key-000",
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.message, "Anthropic refused this API key");
   });
 
   it("tools include how each connector signs in", async () => {

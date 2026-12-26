@@ -1,6 +1,13 @@
+import {
+  MAX_AGENT_TOOLS,
+  MAX_AGENT_TURNS,
+  MAX_OUTPUT_FIELDS,
+  OUTPUT_FIELD_RE,
+  RESERVED_OUTPUTS,
+} from "./agentLimits.js";
 import { NODE_ID_RE, findRefs, stripRefs } from "./refs.js";
 
-export const NODE_TYPE_NAMES = ["trigger", "condition", "action", "end"];
+export const NODE_TYPE_NAMES = ["trigger", "condition", "action", "agent", "end"];
 export const CONDITION_OPERATORS = ["contains", "not contains", "equals"];
 const MAX_NODES = 50;
 const MAX_EDGES = 2 * MAX_NODES;
@@ -52,6 +59,72 @@ function ancestorsOf(id, incoming) {
   return seen;
 }
 
+const isRef = (value) => typeof value === "string" && value.includes("{{");
+
+function agentProblems(node, config, forRun) {
+  const out = [];
+  const name = `AI agent "${node.id}"`;
+  if (isRef(config.connectionId) || isRef(config.model)) {
+    out.push(`${name}: the account and model must be chosen, not a reference`);
+  }
+  const tools = config.tools ?? [];
+  if (!Array.isArray(tools) || tools.length > MAX_AGENT_TOOLS) {
+    out.push(`${name}: at most ${MAX_AGENT_TOOLS} tools`);
+  } else {
+    const seen = new Set();
+    for (const tool of tools) {
+      if (
+        typeof tool?.connectionId !== "string" ||
+        typeof tool?.skill !== "string" ||
+        !tool.connectionId ||
+        !tool.skill ||
+        isRef(tool.connectionId) ||
+        isRef(tool.skill)
+      ) {
+        out.push(`${name}: each tool needs an account and an operation`);
+        continue;
+      }
+      const key = `${tool.connectionId}|${tool.skill}`;
+      if (seen.has(key)) out.push(`${name}: the tool "${tool.skill}" is listed twice`);
+      seen.add(key);
+    }
+  }
+  const fields = config.outputFields ?? [];
+  if (!Array.isArray(fields) || fields.length > MAX_OUTPUT_FIELDS) {
+    out.push(`${name}: at most ${MAX_OUTPUT_FIELDS} answer fields`);
+  } else {
+    const seen = new Set();
+    for (const field of fields) {
+      if (typeof field !== "string" || !OUTPUT_FIELD_RE.test(field)) {
+        out.push(`${name}: answer field "${field}" must start with a letter and use letters, digits or _`);
+      } else if (RESERVED_OUTPUTS.includes(field)) {
+        out.push(`${name}: "${field}" is already part of the agent's output; pick another name`);
+      } else if (seen.has(field)) {
+        out.push(`${name}: answer field "${field}" is listed twice`);
+      }
+      seen.add(field);
+    }
+  }
+  const turns = config.maxTurns;
+  if (turns !== undefined && turns !== null && turns !== "") {
+    const n = Number(turns);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_AGENT_TURNS) {
+      out.push(`${name}: turns must be a whole number from 1 to ${MAX_AGENT_TURNS}`);
+    }
+  }
+  const temperature = config.temperature;
+  if (temperature !== undefined && temperature !== null && temperature !== "") {
+    const n = Number(temperature);
+    if (!Number.isFinite(n) || n < 0 || n > 2) out.push(`${name}: temperature must be between 0 and 2`);
+  }
+  if (forRun) {
+    if (!config.connectionId) out.push(`${name}: choose an account`);
+    if (!config.model) out.push(`${name}: choose a model`);
+    if (typeof config.prompt !== "string" || !config.prompt.trim()) out.push(`${name}: write the task`);
+  }
+  return out;
+}
+
 /**
  * Problems with a flow, as readable messages. `[]` means valid.
  *
@@ -90,10 +163,12 @@ export function validateFlow(flow, { forRun = false, triggerFields = null } = {}
     }
   }
 
+  // A flow being built may have no trigger yet (it starts empty); it cannot
+  // run without one, and it can never have two.
   const triggers = nodes.filter((n) => n?.type === "trigger");
-  if (triggers.length !== 1) {
+  if (triggers.length > 1 || (triggers.length === 0 && forRun)) {
     problems.push("A flow needs exactly one trigger");
-  } else if (triggers[0].id !== "trigger") {
+  } else if (triggers.length === 1 && triggers[0].id !== "trigger") {
     problems.push('The trigger node must have the id "trigger"');
   }
 
@@ -148,6 +223,8 @@ export function validateFlow(flow, { forRun = false, triggerFields = null } = {}
       if (!config.connectionId) problems.push(`Action "${node.id}": choose a connection`);
       if (!config.skill) problems.push(`Action "${node.id}": choose a skill`);
     }
+
+    if (node?.type === "agent") problems.push(...agentProblems(node, config, forRun));
 
     const upstream = ancestorsOf(node?.id, incoming);
     for (const text of stringsIn(config)) {

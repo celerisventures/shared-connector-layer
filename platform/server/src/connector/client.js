@@ -22,7 +22,7 @@ export function createConnectorClient({
   async function callService(
     method,
     path,
-    { body, idempotencyKey, write = false } = {},
+    { body, idempotencyKey, write = false, timeoutMs: callTimeoutMs } = {},
   ) {
     if (!secret) {
       throw new ApiError(
@@ -46,7 +46,7 @@ export function createConnectorClient({
         method,
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(callTimeoutMs ?? timeoutMs),
       });
     } catch (err) {
       const timedOut =

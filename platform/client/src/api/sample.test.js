@@ -129,7 +129,27 @@ const ALLOWED = {
       fields: [{ name: "mediaId", type: "text", required: true }],
     },
   },
+  anthropic: modelActions(),
+  openai: modelActions(),
+  gemini: modelActions(),
 };
+
+function modelActions() {
+  return {
+    "model.list": { writes: false, fields: [] },
+    "chat.complete": {
+      writes: false,
+      fields: [
+        { name: "model", type: "text", required: true },
+        { name: "messages", type: "list", required: true, of: { type: "object" } },
+        { name: "system", type: "longtext", required: false },
+        { name: "tools", type: "list", required: false, of: { type: "object" } },
+        { name: "maxTokens", type: "number", required: false },
+        { name: "temperature", type: "number", required: false },
+      ],
+    },
+  };
+}
 
 function crmActions() {
   return {
@@ -226,6 +246,9 @@ const TOOLS = [
   "whatsapp",
   "teams",
   "jira",
+  "anthropic",
+  "openai",
+  "gemini",
 ];
 
 beforeEach(() => {

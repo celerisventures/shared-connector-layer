@@ -9,6 +9,13 @@ export const SIDEBAR_ITEMS = [
     group: "main",
   },
   { id: "workflows", label: "Workflows", path: "/workflows", group: "main" },
+  {
+    id: "workflow-blocks",
+    label: "Workflow blocks",
+    path: "/workflow-blocks",
+    group: "main",
+    role: "super_admin",
+  },
   { id: "executions", label: "Executions", path: "/executions", group: "main" },
   { id: "assistants", label: "Assistants", path: "/assistants", group: "main" },
   { id: "tools", label: "Tools", path: "/tools", group: "main" },
@@ -40,6 +47,11 @@ export const SIDEBAR_ITEMS = [
     group: "evaluations",
   },
 ];
+
+/** The items this user may see: some are for super admins only. */
+export function visibleItems(role) {
+  return SIDEBAR_ITEMS.filter((item) => !item.role || item.role === role);
+}
 
 export function isConnectedAppsPath(pathname) {
   return (

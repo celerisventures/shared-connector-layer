@@ -9,6 +9,7 @@ import {
   createEventsRouter,
 } from "./events/routes.js";
 import { createAdminRouter } from "./routes/admin.js";
+import { createBlocksRouter } from "./routes/blocks.js";
 import { createApiKeysRouter } from "./routes/apiKeys.js";
 import { createActionsRouter } from "./routes/actions.js";
 import { createConnectionsRouter } from "./routes/connections.js";
@@ -76,6 +77,7 @@ export function createApp(config, { connectorClient } = {}) {
   app.use(cookieParser());
   app.use("/api", requirePlatformHeader);
   app.use("/api/auth", createAuthRouter(config));
+  app.use("/api", createBlocksRouter(client));
   app.use("/api/admin", createAdminRouter(client));
   app.use("/api/api-keys", createApiKeysRouter());
   app.use("/api/tools", createToolsRouter(client));

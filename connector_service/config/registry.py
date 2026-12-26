@@ -22,6 +22,9 @@ CONNECTORS = {
     "gdrive": "files",
     "jira": "issues",
     "whatsapp": "messaging",
+    "anthropic": "llm",
+    "openai": "llm",
+    "gemini": "llm",
 }
 
 
@@ -307,3 +310,33 @@ def _whatsapp_messaging():
 
 
 adapters.register("whatsapp", real=_whatsapp_messaging)
+
+
+# Language models: connected with the account's own API key (catalog auth "key").
+from connector_service.adapters.llm.fake_llm import FakeLlm  # noqa: E402
+
+for _llm in ("anthropic", "openai", "gemini"):
+    adapters.register(_llm, fake=FakeLlm)
+
+
+def _anthropic_llm():
+    from connector_service.adapters.llm.anthropic_llm import AnthropicLlm
+
+    return AnthropicLlm()
+
+
+def _openai_llm():
+    from connector_service.adapters.llm.openai_llm import OpenAiLlm
+
+    return OpenAiLlm()
+
+
+def _gemini_llm():
+    from connector_service.adapters.llm.gemini_llm import GeminiLlm
+
+    return GeminiLlm()
+
+
+adapters.register("anthropic", real=_anthropic_llm)
+adapters.register("openai", real=_openai_llm)
+adapters.register("gemini", real=_gemini_llm)

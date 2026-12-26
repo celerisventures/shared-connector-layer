@@ -1554,6 +1554,225 @@ export const CATALOG_FIXTURE = {
       "id": "whatsapp",
       "passthrough": false,
       "type": "messaging"
+    },
+    {
+      "actions": [
+        {
+          "input": [],
+          "name": "model.list",
+          "output": {
+            "of": {
+              "ref": "LlmModel",
+              "type": "object"
+            },
+            "type": "list"
+          },
+          "required": [],
+          "writes": false
+        },
+        {
+          "input": [
+            {
+              "name": "model",
+              "note": "A model id from model.list",
+              "required": true,
+              "type": "text"
+            },
+            {
+              "name": "messages",
+              "note": "The conversation so far",
+              "of": {
+                "type": "object"
+              },
+              "required": true,
+              "type": "list"
+            },
+            {
+              "name": "system",
+              "note": "Instructions for the model",
+              "type": "longtext"
+            },
+            {
+              "name": "tools",
+              "note": "Tools the model may ask to call",
+              "of": {
+                "type": "object"
+              },
+              "type": "list"
+            },
+            {
+              "name": "maxTokens",
+              "note": "Longest answer, in tokens",
+              "type": "number"
+            },
+            {
+              "name": "temperature",
+              "note": "0 to 2; leave empty for the model's default",
+              "type": "number"
+            }
+          ],
+          "name": "chat.complete",
+          "output": {
+            "ref": "LlmReply",
+            "type": "object"
+          },
+          "required": [
+            "model",
+            "messages"
+          ],
+          "writes": false
+        }
+      ],
+      "auth": "fake",
+      "id": "anthropic",
+      "passthrough": false,
+      "type": "llm"
+    },
+    {
+      "actions": [
+        {
+          "input": [],
+          "name": "model.list",
+          "output": {
+            "of": {
+              "ref": "LlmModel",
+              "type": "object"
+            },
+            "type": "list"
+          },
+          "required": [],
+          "writes": false
+        },
+        {
+          "input": [
+            {
+              "name": "model",
+              "note": "A model id from model.list",
+              "required": true,
+              "type": "text"
+            },
+            {
+              "name": "messages",
+              "note": "The conversation so far",
+              "of": {
+                "type": "object"
+              },
+              "required": true,
+              "type": "list"
+            },
+            {
+              "name": "system",
+              "note": "Instructions for the model",
+              "type": "longtext"
+            },
+            {
+              "name": "tools",
+              "note": "Tools the model may ask to call",
+              "of": {
+                "type": "object"
+              },
+              "type": "list"
+            },
+            {
+              "name": "maxTokens",
+              "note": "Longest answer, in tokens",
+              "type": "number"
+            },
+            {
+              "name": "temperature",
+              "note": "0 to 2; leave empty for the model's default",
+              "type": "number"
+            }
+          ],
+          "name": "chat.complete",
+          "output": {
+            "ref": "LlmReply",
+            "type": "object"
+          },
+          "required": [
+            "model",
+            "messages"
+          ],
+          "writes": false
+        }
+      ],
+      "auth": "fake",
+      "id": "openai",
+      "passthrough": false,
+      "type": "llm"
+    },
+    {
+      "actions": [
+        {
+          "input": [],
+          "name": "model.list",
+          "output": {
+            "of": {
+              "ref": "LlmModel",
+              "type": "object"
+            },
+            "type": "list"
+          },
+          "required": [],
+          "writes": false
+        },
+        {
+          "input": [
+            {
+              "name": "model",
+              "note": "A model id from model.list",
+              "required": true,
+              "type": "text"
+            },
+            {
+              "name": "messages",
+              "note": "The conversation so far",
+              "of": {
+                "type": "object"
+              },
+              "required": true,
+              "type": "list"
+            },
+            {
+              "name": "system",
+              "note": "Instructions for the model",
+              "type": "longtext"
+            },
+            {
+              "name": "tools",
+              "note": "Tools the model may ask to call",
+              "of": {
+                "type": "object"
+              },
+              "type": "list"
+            },
+            {
+              "name": "maxTokens",
+              "note": "Longest answer, in tokens",
+              "type": "number"
+            },
+            {
+              "name": "temperature",
+              "note": "0 to 2; leave empty for the model's default",
+              "type": "number"
+            }
+          ],
+          "name": "chat.complete",
+          "output": {
+            "ref": "LlmReply",
+            "type": "object"
+          },
+          "required": [
+            "model",
+            "messages"
+          ],
+          "writes": false
+        }
+      ],
+      "auth": "fake",
+      "id": "gemini",
+      "passthrough": false,
+      "type": "llm"
     }
   ],
   "types": {
@@ -2059,6 +2278,53 @@ export const CATALOG_FIXTURE = {
         }
       }
     },
+    "LlmModel": {
+      "domain": "llm",
+      "fields": {
+        "id": {
+          "type": "text"
+        },
+        "label": {
+          "type": "text"
+        }
+      }
+    },
+    "LlmReply": {
+      "domain": "llm",
+      "fields": {
+        "model": {
+          "type": "text"
+        },
+        "stop_reason": {
+          "type": "text"
+        },
+        "text": {
+          "type": "text"
+        },
+        "tool_calls": {
+          "of": {
+            "ref": "ToolCall",
+            "type": "object"
+          },
+          "type": "list"
+        },
+        "usage": {
+          "ref": "LlmUsage",
+          "type": "object"
+        }
+      }
+    },
+    "LlmUsage": {
+      "domain": "llm",
+      "fields": {
+        "input_tokens": {
+          "type": "number"
+        },
+        "output_tokens": {
+          "type": "number"
+        }
+      }
+    },
     "Project": {
       "domain": "issues",
       "fields": {
@@ -2142,6 +2408,25 @@ export const CATALOG_FIXTURE = {
           "type": "text"
         }
       }
+    },
+    "ToolCall": {
+      "domain": "llm",
+      "fields": {
+        "id": {
+          "type": "text"
+        },
+        "input": {
+          "type": "any"
+        },
+        "name": {
+          "type": "text"
+        },
+        "signature": {
+          "nullable": true,
+          "type": "text"
+        }
+      }
     }
   }
-};
+}
+;

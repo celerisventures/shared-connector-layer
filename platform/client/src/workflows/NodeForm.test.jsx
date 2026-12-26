@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { ALLOWED_ACTIONS } from "../api/sample.js";
@@ -162,5 +162,83 @@ describe("NodeForm", () => {
     await userEvent.type(name, "Finished");
     expect(name.value).toBe("Finished");
     expect(container).toBeTruthy();
+  });
+
+  it("a manual trigger shows only its name", () => {
+    render(
+      <NodeForm
+        node={{ id: "trigger", type: "trigger", name: "Run manually", config: { source: "manual" } }}
+        nodeTypes={nodeTypes}
+        actions={{}}
+        connections={[]}
+        references={[]}
+        onChange={() => {}}
+        onRename={() => {}}
+      />,
+    );
+    expect(screen.getByLabelText(/^name/i).value).toBe("Run manually");
+    expect(screen.queryByLabelText(/^source/i)).toBeNull();
+    expect(screen.queryByText(/later steps refer/i)).toBeNull();
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  });
+
+  it("an email trigger shows its name and where it starts, with no source to change", () => {
+    render(
+      <NodeForm
+        node={{ id: "trigger", type: "trigger", provider: "gmail", name: "New email", config: { source: "email" } }}
+        nodeTypes={nodeTypes}
+        actions={{}}
+        connections={[]}
+        references={[]}
+        onChange={() => {}}
+        onRename={() => {}}
+      />,
+    );
+    expect(screen.queryByLabelText(/^source/i)).toBeNull();
+    expect(screen.getByText(/starts when a new email arrives in gmail/i)).toBeTruthy();
+  });
+
+  it("an End step does not claim later steps can refer to it", () => {
+    render(
+      <NodeForm
+        node={{ id: "end-1", type: "end", name: "End", config: { result: "" } }}
+        nodeTypes={nodeTypes}
+        actions={{}}
+        connections={[]}
+        references={[]}
+        onChange={() => {}}
+        onRename={() => {}}
+      />,
+    );
+    expect(screen.queryByText(/later steps refer/i)).toBeNull();
+  });
+});
+
+describe("app step operation switch", () => {
+  it("a step named after its old action takes the new action's name", async () => {
+    const onRename = vi.fn();
+    const onChange = vi.fn();
+    const provider = {
+      id: "gmail",
+      label: "Gmail",
+      operations: [
+        { skill: "email.list", label: "Search emails", group: "Email", enabled: true, fields: [] },
+        { skill: "email.send", label: "Send an email", group: "Email", enabled: true, fields: [] },
+      ],
+    };
+    render(
+      <NodeForm
+        node={{ id: "gmail-1", type: "action", provider: "gmail", name: "Search emails", config: { connectionId: "", skill: "email.list", fields: {} } }}
+        provider={provider}
+        nodeTypes={[]}
+        actions={{}}
+        connections={[]}
+        references={[]}
+        onChange={onChange}
+        onRename={onRename}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/^operation/i), { target: { value: "email.send" } });
+    expect(onRename).toHaveBeenCalledWith("Send an email");
   });
 });

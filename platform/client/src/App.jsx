@@ -14,6 +14,7 @@ import ApiKeys from "./pages/ApiKeys.jsx";
 import Placeholder from "./pages/Placeholder.jsx";
 import Workflows from "./pages/Workflows.jsx";
 import WorkflowEditor from "./pages/WorkflowEditor.jsx";
+import WorkflowBlocks from "./pages/WorkflowBlocks.jsx";
 
 function sampleDataEnabled() {
   return import.meta.env.VITE_SAMPLE_DATA === "true";
@@ -25,6 +26,7 @@ const REAL_PAGES = new Set([
   "variables",
   "api-keys",
   "workflows",
+  "workflow-blocks",
 ]);
 
 function AppRoutes() {
@@ -34,6 +36,15 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      {/* The editor takes the whole window: no top bar, no sidebar. */}
+      <Route
+        path="/workflows/:id"
+        element={
+          <RequireAuth>
+            <WorkflowEditor />
+          </RequireAuth>
+        }
+      />
       <Route
         element={
           <RequireAuth>
@@ -49,7 +60,7 @@ function AppRoutes() {
         <Route path="/variables" element={<Variables />} />
         <Route path="/api-keys" element={<ApiKeys />} />
         <Route path="/workflows" element={<Workflows />} />
-        <Route path="/workflows/:id" element={<WorkflowEditor />} />
+        <Route path="/workflow-blocks" element={<WorkflowBlocks />} />
         <Route path="/connected" element={<Connected />} />
         <Route path="/activity" element={<Navigate to="/connected-apps" replace />} />
         {placeholderRoutes.map((item) => (

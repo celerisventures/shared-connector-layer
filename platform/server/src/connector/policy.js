@@ -52,7 +52,15 @@ export const ENABLED_ACTIONS = {
     "project.watched",
   ],
   whatsapp: ["message.send", "media.get"],
+  // Language models, connected with the user's own API key. Used by the AI
+  // agent step, not offered as app actions.
+  anthropic: ["model.list", "chat.complete"],
+  openai: ["model.list", "chat.complete"],
+  gemini: ["model.list", "chat.complete"],
 };
+
+/** Connectors that are language models (catalog type "llm"). */
+export const LLM_CONNECTORS = ["anthropic", "openai", "gemini"];
 
 export const TOOL_META = {
   slack: { name: "Slack", kind: "chat" },
@@ -65,6 +73,9 @@ export const TOOL_META = {
   teams: { name: "Microsoft Teams", kind: "chat" },
   jira: { name: "Jira", kind: "issues" },
   whatsapp: { name: "WhatsApp", kind: "messaging" },
+  anthropic: { name: "Anthropic", kind: "llm" },
+  openai: { name: "OpenAI", kind: "llm" },
+  gemini: { name: "Google Gemini", kind: "llm" },
 };
 
 export function isActionEnabled(connector, action) {

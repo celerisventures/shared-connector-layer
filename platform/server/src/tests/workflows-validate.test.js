@@ -78,7 +78,9 @@ describe("validateFlow", () => {
     const none = ok();
     none.nodes = none.nodes.filter((n) => n.type !== "trigger");
     none.edges = none.edges.filter((e) => e.from !== "trigger");
-    assert.match(problems(none), /exactly one trigger/);
+    // A flow being built may have none yet; it cannot run without one.
+    assert.doesNotMatch(problems(none), /exactly one trigger/);
+    assert.match(problems(none, { forRun: true }), /exactly one trigger/);
 
     const two = ok();
     two.nodes.push({ id: "trigger-2", type: "trigger", config: { source: "email" } });
